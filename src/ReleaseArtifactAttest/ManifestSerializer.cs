@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 
 namespace ReleaseArtifactAttest;
@@ -45,6 +46,51 @@ public static class ManifestSerializer
 
     public static void Save(ReleaseManifest manifest, string path)
     {
-        File.WriteAllBytes(path, CanonicalJson.SerializeToUtf8(manifest));
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        ArgumentNullException.ThrowIfNull(manifest);
+
+        var fullPath = Path.GetFullPath(path);
+        var directory = Path.GetDirectoryName(fullPath)!;
+        Directory.CreateDirectory(directory);
+
+        var bytes = CanonicalJson.SerializeToUtf8(manifest);
+        var tempPath = Path.Combine(
+            directory,
+            $"{Path.GetFileName(fullPath)}.{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4))}.tmp");
+
+        var tempCreated = false;
+        try
+        {
+            using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                tempCreated = true;
+                stream.Write(bytes);
+                stream.Flush(flushToDisk: true);
+            }
+
+            File.Move(tempPath, fullPath, overwrite: true);
+            tempCreated = false;
+        }
+        finally
+        {
+            if (tempCreated)
+            {
+                TryDeleteQuietly(tempPath);
+            }
+        }
+    }
+
+    private static void TryDeleteQuietly(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 }

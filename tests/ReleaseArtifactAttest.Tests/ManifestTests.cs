@@ -138,4 +138,59 @@ public class ManifestTests
         var sbom = dir.Write("spdx.json", """{"spdxVersion":"SPDX-2.3"}""");
         Assert.Throws<InvalidDataException>(() => ManifestBuilder.ReadSbom(sbom));
     }
+
+    private static ReleaseManifest EmptyManifest() => new()
+    {
+        CreatedAt = DateTimeOffset.UnixEpoch,
+        Build = new BuildContext(),
+        Files = [],
+    };
+
+    [Fact]
+    public void Save_MissingParentDirectory_CreatesIt()
+    {
+        using var dir = new TempDir();
+        var path = Path.Combine(dir.Path, "a", "b", "m.json");
+
+        ManifestSerializer.Save(EmptyManifest(), path);
+
+        Assert.True(File.Exists(path));
+        Assert.Equal("1", ManifestSerializer.Load(path).FormatVersion);
+    }
+
+    [Fact]
+    public void Save_OverExistingFile_ReplacesContentAndLeavesNoTempFiles()
+    {
+        using var dir = new TempDir();
+        var path = dir.Write("m.json", "garbage");
+        var manifest = EmptyManifest();
+
+        ManifestSerializer.Save(manifest, path);
+
+        Assert.Equal(ManifestSerializer.Serialize(manifest), File.ReadAllText(path));
+        Assert.Single(Directory.GetFiles(dir.Path));
+    }
+
+    [Fact]
+    public void Save_TargetIsDirectory_ThrowsAndLeavesNoTempFiles()
+    {
+        using var dir = new TempDir();
+        var path = dir.Sub("m.json");
+
+        var ex = Record.Exception(() => ManifestSerializer.Save(EmptyManifest(), path));
+
+        Assert.True(ex is IOException or UnauthorizedAccessException, ex?.GetType().FullName);
+        Assert.Empty(Directory.GetFiles(dir.Path));
+    }
+
+    [Fact]
+    public void Save_NullManifest_ThrowsBeforeTouchingDisk()
+    {
+        using var dir = new TempDir();
+        var path = Path.Combine(dir.Path, "m.json");
+
+        Assert.Throws<ArgumentNullException>(() => ManifestSerializer.Save(null!, path));
+
+        Assert.False(File.Exists(path));
+    }
 }
