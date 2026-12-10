@@ -14,6 +14,11 @@ public sealed record CreateOptions
     public string? SbomPath { get; init; }
 
     public IReadOnlyList<string> Exclude { get; init; } = [];
+
+    /// <summary>
+    /// When true, symlinks to files are hashed through their target. See <see cref="ArtifactScanner.Scan"/>.
+    /// </summary>
+    public bool FollowSymlinks { get; init; }
 }
 
 /// <summary>
@@ -35,7 +40,7 @@ public sealed class ManifestBuilder
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(signer);
 
-        var files = new ArtifactScanner(options.Exclude).Scan(options.PublishDirectory);
+        var files = new ArtifactScanner(options.Exclude, options.FollowSymlinks).Scan(options.PublishDirectory);
         var context = _contextReader.Read(options.PublishDirectory, options.SourceDirectory ?? Directory.GetCurrentDirectory(), files);
         var unsigned = new ReleaseManifest
         {

@@ -39,6 +39,70 @@ public class VerifierTests
         Assert.Equal(["appsettings.json"], result.Files.Modified);
     }
 
+    [UnixOnlyFact]
+    public void Verify_RegularFileReplacedBySymlink_IsModified()
+    {
+        using var dir = new TempDir();
+        var (manifest, pair) = Build(dir);
+        File.Delete(Path.Combine(dir.Path, "wwwroot", "index.html"));
+        File.CreateSymbolicLink(Path.Combine(dir.Path, "wwwroot", "index.html"), Path.Combine("..", "appsettings.json"));
+
+        var result = new Verifier(KeyFiles.LoadVerifier(pair.PublicKeyPem)).Verify(manifest, dir.Path);
+
+        Assert.False(result.Success);
+        Assert.Empty(result.Files.Added);
+        Assert.Empty(result.Files.Removed);
+        Assert.Equal(["wwwroot/index.html"], result.Files.Modified);
+    }
+
+    [UnixOnlyFact]
+    public void Verify_SymlinkReplacedByRegularFile_IsModified()
+    {
+        using var dir = new TempDir();
+        Fixtures.PopulatePublish(dir);
+        File.CreateSymbolicLink(Path.Combine(dir.Path, "current.json"), "appsettings.json");
+        var pair = KeyFiles.Generate(SignatureAlgorithms.Ed25519);
+        var manifest = Fixtures.Builder().Create(new CreateOptions { PublishDirectory = dir.Path }, KeyFiles.LoadSigner(pair.PrivateKeyPem));
+        File.Delete(Path.Combine(dir.Path, "current.json"));
+        dir.Write("current.json", """{"Logging":{"Level":"Debug"}}""");
+
+        var result = new Verifier(KeyFiles.LoadVerifier(pair.PublicKeyPem)).Verify(manifest, dir.Path);
+
+        Assert.Empty(result.Files.Added);
+        Assert.Empty(result.Files.Removed);
+        Assert.Equal(["current.json"], result.Files.Modified);
+    }
+
+    [UnixOnlyFact]
+    public void Verify_SymlinkRetargeted_IsModified()
+    {
+        using var dir = new TempDir();
+        Fixtures.PopulatePublish(dir);
+        File.CreateSymbolicLink(Path.Combine(dir.Path, "current.json"), "appsettings.json");
+        var pair = KeyFiles.Generate(SignatureAlgorithms.Ed25519);
+        var manifest = Fixtures.Builder().Create(new CreateOptions { PublishDirectory = dir.Path }, KeyFiles.LoadSigner(pair.PrivateKeyPem));
+        File.Delete(Path.Combine(dir.Path, "current.json"));
+        File.CreateSymbolicLink(Path.Combine(dir.Path, "current.json"), Path.Combine("wwwroot", "index.html"));
+
+        var result = new Verifier(KeyFiles.LoadVerifier(pair.PublicKeyPem)).Verify(manifest, dir.Path);
+
+        Assert.Equal(["current.json"], result.Files.Modified);
+    }
+
+    [UnixOnlyFact]
+    public void Verify_UnchangedSymlink_Succeeds()
+    {
+        using var dir = new TempDir();
+        Fixtures.PopulatePublish(dir);
+        File.CreateSymbolicLink(Path.Combine(dir.Path, "current.json"), "appsettings.json");
+        var pair = KeyFiles.Generate(SignatureAlgorithms.Ed25519);
+        var manifest = Fixtures.Builder().Create(new CreateOptions { PublishDirectory = dir.Path }, KeyFiles.LoadSigner(pair.PrivateKeyPem));
+
+        var result = new Verifier(KeyFiles.LoadVerifier(pair.PublicKeyPem)).Verify(manifest, dir.Path);
+
+        Assert.True(result.Success);
+    }
+
     [Fact]
     public void CheckSignature_TamperedFileHashInManifest_IsInvalid()
     {

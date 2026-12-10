@@ -37,6 +37,20 @@ internal sealed class TempDir : IDisposable
     }
 }
 
+/// <summary>
+/// A fact that is reported as skipped on Windows, where creating symbolic links needs elevated rights.
+/// </summary>
+internal sealed class UnixOnlyFactAttribute : FactAttribute
+{
+    public UnixOnlyFactAttribute()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Skip = "Symbolic link tests run on Unix only.";
+        }
+    }
+}
+
 internal sealed class FakeGitProvider(GitInfo info) : IGitProvider
 {
     public int Calls { get; private set; }

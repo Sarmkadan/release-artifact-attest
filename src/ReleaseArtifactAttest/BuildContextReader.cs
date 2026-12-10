@@ -27,7 +27,7 @@ public sealed class BuildContextReader
         var assemblies = 0;
         var deterministic = 0;
         var nonDeterministic = new List<string>();
-        foreach (var file in files.Where(f => f.Path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || f.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
+        foreach (var file in files.Where(f => f.LinkTarget is null && (f.Path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || f.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))))
         {
             var flag = IsDeterministicAssembly(Path.Combine(publishDirectory, file.Path));
             if (flag is null)

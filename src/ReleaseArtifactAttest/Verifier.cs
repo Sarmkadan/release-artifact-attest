@@ -20,8 +20,10 @@ public sealed record FileDiff(
 
         var added = actualMap.Keys.Where(k => !expectedMap.ContainsKey(k)).Order(StringComparer.Ordinal).ToList();
         var removed = expectedMap.Keys.Where(k => !actualMap.ContainsKey(k)).Order(StringComparer.Ordinal).ToList();
+        // A regular file replaced by a symlink (or the reverse) differs in LinkTarget, so it counts as modified.
         var modified = expectedMap
-            .Where(p => actualMap.TryGetValue(p.Key, out var a) && (a.Sha256 != p.Value.Sha256 || a.Size != p.Value.Size))
+            .Where(p => actualMap.TryGetValue(p.Key, out var a)
+                && (a.LinkTarget != p.Value.LinkTarget || a.Sha256 != p.Value.Sha256 || a.Size != p.Value.Size))
             .Select(p => p.Key).Order(StringComparer.Ordinal).ToList();
         return new FileDiff(added, removed, modified);
     }
@@ -90,11 +92,12 @@ public sealed class Verifier
     /// <summary>
     /// Verifies <paramref name="deployedDirectory"/>. Files listed in <paramref name="exclude"/> (for example the manifest itself) are ignored on disk.
     /// When <paramref name="sbomPath"/> is supplied, its digest must match the manifest's SBOM reference.
+    /// <paramref name="followSymlinks"/> must match the setting used when the manifest was created.
     /// </summary>
-    public VerificationResult Verify(ReleaseManifest manifest, string deployedDirectory, IEnumerable<string>? exclude = null, string? sbomPath = null)
+    public VerificationResult Verify(ReleaseManifest manifest, string deployedDirectory, IEnumerable<string>? exclude = null, string? sbomPath = null, bool followSymlinks = false)
     {
         var signature = CheckSignature(manifest);
-        var actual = new ArtifactScanner(exclude).Scan(deployedDirectory);
+        var actual = new ArtifactScanner(exclude, followSymlinks).Scan(deployedDirectory);
         var diff = FileDiff.Compute(manifest.Files, actual);
 
         string? sbomError = null;

@@ -119,6 +119,7 @@ public sealed class AttestCli
             SourceDirectory = args.Get("--source"),
             SbomPath = args.Get("--sbom"),
             Exclude = exclude,
+            FollowSymlinks = args.Has("--follow-symlinks"),
         }, signer);
         (signer as IDisposable)?.Dispose();
 
@@ -152,7 +153,7 @@ public sealed class AttestCli
             exclude.Add(ArtifactScanner.NormalizePath(Path.GetRelativePath(dirFull, manifestFull)));
         }
 
-        var result = new Verifier(key).Verify(manifest, dir, exclude, args.Get("--sbom"));
+        var result = new Verifier(key).Verify(manifest, dir, exclude, args.Get("--sbom"), args.Has("--follow-symlinks"));
         (key as IDisposable)?.Dispose();
 
         _out.WriteLine($"signature: {result.Signature}");
@@ -225,8 +226,8 @@ public sealed class AttestCli
         w.WriteLine("""
             usage:
               attest keygen [--alg ed25519|ecdsa-p256] [-o basename] [--force]
-              attest create <publish-dir> --key key.pem [-o release.manifest.json] [--sbom bom.json] [--source dir] [--exclude name]
-              attest verify <deployed-dir> --manifest m.json --pub key.pub [--sbom bom.json] [--exclude name]
+              attest create <publish-dir> --key key.pem [-o release.manifest.json] [--sbom bom.json] [--source dir] [--exclude name] [--follow-symlinks]
+              attest verify <deployed-dir> --manifest m.json --pub key.pub [--sbom bom.json] [--exclude name] [--follow-symlinks]
               attest compare <m1.json> <m2.json>
               attest --version
             """);

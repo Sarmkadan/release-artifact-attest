@@ -21,11 +21,27 @@ A release manifest is a single JSON document, written in **canonical form**:
 
 ## `files[]`
 
-| Field    | Type   | Description |
-|----------|--------|-------------|
-| `path`   | string | Path relative to the release root, `/` separators. |
-| `sha256` | string | Lowercase hex SHA-256 of the file content. |
-| `size`   | number | Size in bytes. |
+| Field        | Type   | Description |
+|--------------|--------|-------------|
+| `path`       | string | Path relative to the release root, `/` separators. |
+| `sha256`     | string | Lowercase hex SHA-256 of the file content. Absent for symlinks, unless the manifest was created with follow-symlinks (see below). |
+| `size`       | number | Size in bytes. Absent for symlinks, unless the manifest was created with follow-symlinks. |
+| `linkTarget` | string | Present only for symbolic links: the target exactly as stored in the link, `/` separators, normally relative to the link's directory. |
+
+### Symbolic links
+
+A symlink is an entry like any other, distinguished by `linkTarget`. The link is recorded, not traversed:
+a link to a directory is one entry and the files behind it are not listed.
+
+A regular file and a symlink at the same path are different entries. Verification reports a regular file
+replaced by a symlink, a symlink replaced by a regular file, or a retargeted symlink as `modified`.
+
+With `--follow-symlinks` (create and verify must use the same setting):
+
+- a link to a file also carries `sha256` and `size` of the target content;
+- a link to a directory is still recorded without a digest;
+- a link that is dangling, or that resolves outside the release root (including through a link in a parent
+  directory), makes the command fail with an error instead of producing a manifest or a verdict.
 
 ## `build`
 

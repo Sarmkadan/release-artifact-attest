@@ -52,4 +52,110 @@ public class ArtifactScannerTests
 
         Assert.Equal(["keep.txt"], files.Select(f => f.Path));
     }
+
+    [UnixOnlyFact]
+    public void Scan_Symlink_IsRecordedWithLinkTargetAndNoDigest()
+    {
+        using var dir = new TempDir();
+        dir.Write("real.txt", "hello");
+        File.CreateSymbolicLink(Path.Combine(dir.Path, "link.txt"), "real.txt");
+
+        var files = new ArtifactScanner().Scan(dir.Path);
+
+        Assert.Equal(["link.txt", "real.txt"], files.Select(f => f.Path));
+        var link = files[0];
+        Assert.Equal("real.txt", link.LinkTarget);
+        Assert.Null(link.Sha256);
+        Assert.Null(link.Size);
+        Assert.Null(files[1].LinkTarget);
+    }
+
+    [UnixOnlyFact]
+    public void Scan_DanglingSymlink_IsRecordedWithoutFollowing()
+    {
+        using var dir = new TempDir();
+        File.CreateSymbolicLink(Path.Combine(dir.Path, "gone.txt"), "missing.txt");
+
+        var entry = Assert.Single(new ArtifactScanner().Scan(dir.Path));
+
+        Assert.Equal("gone.txt", entry.Path);
+        Assert.Equal("missing.txt", entry.LinkTarget);
+    }
+
+    [UnixOnlyFact]
+    public void Scan_SymlinkToDirectory_IsNotTraversed()
+    {
+        using var dir = new TempDir();
+        dir.Write(Path.Combine("sub", "f.txt"), "f");
+        File.CreateSymbolicLink(Path.Combine(dir.Path, "alias"), "sub");
+
+        var files = new ArtifactScanner().Scan(dir.Path);
+
+        Assert.Equal(["alias", "sub/f.txt"], files.Select(f => f.Path));
+        Assert.Equal("sub", files[0].LinkTarget);
+    }
+
+    [UnixOnlyFact]
+    public void Scan_FollowSymlinks_HashesTargetContent()
+    {
+        using var dir = new TempDir();
+        dir.Write("hello.txt", "hello");
+        File.CreateSymbolicLink(Path.Combine(dir.Path, "link.txt"), "hello.txt");
+
+        var link = new ArtifactScanner(followSymlinks: true).Scan(dir.Path).Single(f => f.Path == "link.txt");
+
+        Assert.Equal("hello.txt", link.LinkTarget);
+        Assert.Equal("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", link.Sha256);
+        Assert.Equal(5, link.Size);
+    }
+
+    [UnixOnlyFact]
+    public void Scan_FollowSymlinks_TargetOutsideRoot_Throws()
+    {
+        using var dir = new TempDir();
+        dir.Write("secret.txt", "s");
+        var root = dir.Sub("root");
+        File.CreateSymbolicLink(Path.Combine(root, "leak.txt"), Path.Combine("..", "secret.txt"));
+
+        var ex = Assert.Throws<InvalidDataException>(() => new ArtifactScanner(followSymlinks: true).Scan(root));
+
+        Assert.Contains("leak.txt", ex.Message);
+        Assert.Contains("outside the release root", ex.Message);
+    }
+
+    [UnixOnlyFact]
+    public void Scan_FollowSymlinks_OutsideRootViaIntermediateDirectoryLink_Throws()
+    {
+        using var dir = new TempDir();
+        dir.Write("outside/secret.txt", "s");
+        var root = dir.Sub("root");
+        File.CreateSymbolicLink(Path.Combine(root, "inner"), Path.Combine("..", "outside"));
+        File.CreateSymbolicLink(Path.Combine(root, "leak.txt"), Path.Combine("inner", "secret.txt"));
+
+        Assert.Throws<InvalidDataException>(() => new ArtifactScanner(followSymlinks: true).Scan(root));
+    }
+
+    [UnixOnlyFact]
+    public void Scan_FollowSymlinks_DanglingSymlink_Throws()
+    {
+        using var dir = new TempDir();
+        File.CreateSymbolicLink(Path.Combine(dir.Path, "gone.txt"), "missing.txt");
+
+        var ex = Assert.Throws<InvalidDataException>(() => new ArtifactScanner(followSymlinks: true).Scan(dir.Path));
+
+        Assert.Contains("does not exist", ex.Message);
+    }
+
+    [UnixOnlyFact]
+    public void Scan_WithoutFollow_OutsideRootSymlink_IsRecorded()
+    {
+        using var dir = new TempDir();
+        dir.Write("secret.txt", "s");
+        var root = dir.Sub("root");
+        File.CreateSymbolicLink(Path.Combine(root, "leak.txt"), Path.Combine("..", "secret.txt"));
+
+        var entry = Assert.Single(new ArtifactScanner().Scan(root));
+
+        Assert.Equal(Path.Combine("..", "secret.txt"), entry.LinkTarget);
+    }
 }
