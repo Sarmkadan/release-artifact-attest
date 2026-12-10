@@ -1,0 +1,234 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace ReleaseArtifactAttest;
+
+/// <summary>
+/// Implements the <c>attest</c> commands. Exit codes: 0 success, 1 verification/compare failure, 2 usage or input error.
+/// </summary>
+public sealed class AttestCli
+{
+    public const int Ok = 0;
+    public const int Failed = 1;
+    public const int UsageError = 2;
+
+    private readonly TextWriter _out;
+    private readonly TextWriter _err;
+    private readonly IGitProvider _git;
+    private readonly TimeProvider _time;
+    private readonly Func<string?>? _sdkProbe;
+
+    public AttestCli(TextWriter output, TextWriter error, IGitProvider? git = null, TimeProvider? time = null, Func<string?>? sdkProbe = null)
+    {
+        _out = output;
+        _err = error;
+        _git = git ?? new GitCliProvider();
+        _time = time ?? TimeProvider.System;
+        _sdkProbe = sdkProbe;
+    }
+
+    public int Run(string[] args)
+    {
+        if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
+        {
+            PrintUsage(_out);
+            return args.Length == 0 ? UsageError : Ok;
+        }
+
+        try
+        {
+            var parsed = ParsedArgs.Parse(args.Skip(1));
+            return args[0] switch
+            {
+                "keygen" => Keygen(parsed),
+                "create" => Create(parsed),
+                "verify" => Verify(parsed),
+                "compare" => Compare(parsed),
+                "--version" => Version(),
+                _ => Unknown(args[0]),
+            };
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or InvalidDataException or CryptographicException or UnauthorizedAccessException or JsonException)
+        {
+            _err.WriteLine($"error: {ex.Message}");
+            return UsageError;
+        }
+    }
+
+    private int Version()
+    {
+        _out.WriteLine("attest 0.1.0 (manifest format " + ReleaseManifest.CurrentFormatVersion + ")");
+        return Ok;
+    }
+
+    private int Unknown(string command)
+    {
+        _err.WriteLine($"error: unknown command '{command}'");
+        PrintUsage(_err);
+        return UsageError;
+    }
+
+    private int Keygen(ParsedArgs args)
+    {
+        var alg = (args.Get("--alg") ?? "ed25519") switch
+        {
+            "ed25519" => SignatureAlgorithms.Ed25519,
+            "ecdsa-p256" or SignatureAlgorithms.EcdsaP256 => SignatureAlgorithms.EcdsaP256,
+            var other => throw new ArgumentException($"Unknown algorithm '{other}'. Use ed25519 or ecdsa-p256."),
+        };
+        var basePath = args.Get("--output") ?? "attest";
+        var privPath = basePath + ".pem";
+        var pubPath = basePath + ".pub";
+        if (!args.Has("--force") && (File.Exists(privPath) || File.Exists(pubPath)))
+        {
+            throw new IOException($"{privPath} or {pubPath} already exists; pass --force to overwrite.");
+        }
+
+        var pair = KeyFiles.Generate(alg);
+        File.WriteAllText(privPath, pair.PrivateKeyPem);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(privPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+
+        File.WriteAllText(pubPath, pair.PublicKeyPem);
+        _out.WriteLine($"generated {pair.Algorithm} key {pair.KeyId}");
+        _out.WriteLine($"  private: {privPath}");
+        _out.WriteLine($"  public:  {pubPath}");
+        return Ok;
+    }
+
+    private int Create(ParsedArgs args)
+    {
+        var dir = SinglePositional(args, "publish directory");
+        var signer = KeyFiles.LoadSigner(File.ReadAllText(args.Require("--key")));
+        var output = args.Get("--output") ?? "release.manifest.json";
+
+        var exclude = args.GetAll("--exclude").ToList();
+        var outputFull = Path.GetFullPath(output);
+        var dirFull = Path.GetFullPath(dir) + Path.DirectorySeparatorChar;
+        if (outputFull.StartsWith(dirFull, StringComparison.Ordinal))
+        {
+            exclude.Add(ArtifactScanner.NormalizePath(Path.GetRelativePath(dirFull, outputFull)));
+        }
+
+        var builder = new ManifestBuilder(new BuildContextReader(_git, _sdkProbe), _time);
+        var manifest = builder.Create(new CreateOptions
+        {
+            PublishDirectory = dir,
+            SourceDirectory = args.Get("--source"),
+            SbomPath = args.Get("--sbom"),
+            Exclude = exclude,
+        }, signer);
+        (signer as IDisposable)?.Dispose();
+
+        ManifestSerializer.Save(manifest, output);
+        _out.WriteLine($"wrote {output}: {manifest.Files.Count} files, signed {manifest.Signature!.Algorithm} key {manifest.Signature.KeyId}");
+        if (manifest.Build.GitDirty == true)
+        {
+            _err.WriteLine("warning: git working tree is dirty");
+        }
+
+        if (manifest.Build.NonDeterministic.Count > 0)
+        {
+            _err.WriteLine($"warning: {manifest.Build.NonDeterministic.Count} assemblies were not built deterministically");
+        }
+
+        return Ok;
+    }
+
+    private int Verify(ParsedArgs args)
+    {
+        var dir = SinglePositional(args, "deployed directory");
+        var manifestPath = args.Require("--manifest");
+        var manifest = ManifestSerializer.Load(manifestPath);
+        var key = KeyFiles.LoadVerifier(File.ReadAllText(args.Require("--pub")));
+
+        var exclude = args.GetAll("--exclude").ToList();
+        var manifestFull = Path.GetFullPath(manifestPath);
+        var dirFull = Path.GetFullPath(dir) + Path.DirectorySeparatorChar;
+        if (manifestFull.StartsWith(dirFull, StringComparison.Ordinal))
+        {
+            exclude.Add(ArtifactScanner.NormalizePath(Path.GetRelativePath(dirFull, manifestFull)));
+        }
+
+        var result = new Verifier(key).Verify(manifest, dir, exclude, args.Get("--sbom"));
+        (key as IDisposable)?.Dispose();
+
+        _out.WriteLine($"signature: {result.Signature}");
+        PrintDiff(result.Files);
+        if (result.SbomError is not null)
+        {
+            _out.WriteLine($"sbom: {result.SbomError}");
+        }
+
+        _out.WriteLine(result.Success ? "OK: deployment matches the signed manifest" : "FAILED: deployment does not match the signed manifest");
+        return result.Success ? Ok : Failed;
+    }
+
+    private int Compare(ParsedArgs args)
+    {
+        if (args.Positional.Count != 2)
+        {
+            throw new ArgumentException("compare expects exactly two manifest paths.");
+        }
+
+        var left = ManifestSerializer.Load(args.Positional[0]);
+        var right = ManifestSerializer.Load(args.Positional[1]);
+        var result = ManifestComparer.Compare(left, right);
+
+        PrintDiff(result.Files);
+        foreach (var field in result.Build)
+        {
+            _out.WriteLine($"  build.{field.Field}: {field.Left ?? "(none)"} -> {field.Right ?? "(none)"}");
+        }
+
+        if (result.SbomDiffers)
+        {
+            _out.WriteLine("  sbom digest differs");
+        }
+
+        _out.WriteLine(result.Reproducible ? "REPRODUCIBLE: file sets are identical" : "NOT REPRODUCIBLE: file sets differ");
+        return result.Reproducible ? Ok : Failed;
+    }
+
+    private void PrintDiff(FileDiff diff)
+    {
+        foreach (var path in diff.Added)
+        {
+            _out.WriteLine($"  added:    {path}");
+        }
+
+        foreach (var path in diff.Removed)
+        {
+            _out.WriteLine($"  removed:  {path}");
+        }
+
+        foreach (var path in diff.Modified)
+        {
+            _out.WriteLine($"  modified: {path}");
+        }
+    }
+
+    private static string SinglePositional(ParsedArgs args, string what)
+    {
+        if (args.Positional.Count != 1)
+        {
+            throw new ArgumentException($"Expected exactly one {what}.");
+        }
+
+        return args.Positional[0];
+    }
+
+    private static void PrintUsage(TextWriter w)
+    {
+        w.WriteLine("""
+            usage:
+              attest keygen [--alg ed25519|ecdsa-p256] [-o basename] [--force]
+              attest create <publish-dir> --key key.pem [-o release.manifest.json] [--sbom bom.json] [--source dir] [--exclude name]
+              attest verify <deployed-dir> --manifest m.json --pub key.pub [--sbom bom.json] [--exclude name]
+              attest compare <m1.json> <m2.json>
+              attest --version
+            """);
+    }
+}
