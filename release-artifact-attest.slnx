@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ReleaseArtifactAttest/ReleaseArtifactAttest.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ReleaseArtifactAttest.Tests/ReleaseArtifactAttest.Tests.csproj" />
+  </Folder>
+</Solution>
