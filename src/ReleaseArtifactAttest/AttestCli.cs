@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace ReleaseArtifactAttest;
@@ -85,17 +86,62 @@ public sealed class AttestCli
         }
 
         var pair = KeyFiles.Generate(alg);
-        File.WriteAllText(privPath, pair.PrivateKeyPem);
-        if (!OperatingSystem.IsWindows())
+        var overwrite = args.Has("--force");
+        var pubCreated = false;
+        try
         {
-            File.SetUnixFileMode(privPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            pubCreated = WriteKeyFile(pubPath, pair.PublicKeyPem, isPrivate: false, overwrite);
+            WriteKeyFile(privPath, pair.PrivateKeyPem, isPrivate: true, overwrite);
+        }
+        catch (Exception)
+        {
+            if (pubCreated)
+            {
+                File.Delete(pubPath);
+            }
+
+            throw;
         }
 
-        File.WriteAllText(pubPath, pair.PublicKeyPem);
         _out.WriteLine($"generated {pair.Algorithm} key {pair.KeyId}");
         _out.WriteLine($"  private: {privPath}");
         _out.WriteLine($"  public:  {pubPath}");
         return Ok;
+    }
+
+    /// <summary>
+    /// Writes PEM text to a sibling temp file created with the final mode, then moves it onto <paramref name="path"/>.
+    /// </summary>
+    /// <returns><c>true</c> when <paramref name="path"/> did not exist before this call.</returns>
+    /// <exception cref="IOException">The target exists and <paramref name="overwrite"/> is <c>false</c>, or the move fails.</exception>
+    private static bool WriteKeyFile(string path, string pem, bool isPrivate, bool overwrite)
+    {
+        var existed = File.Exists(path);
+        var tmp = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+            if (isPrivate && !OperatingSystem.IsWindows())
+            {
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            }
+
+            using (var stream = new FileStream(tmp, options))
+            {
+                stream.Write(new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(pem));
+            }
+
+            File.Move(tmp, path, overwrite);
+        }
+        finally
+        {
+            if (File.Exists(tmp))
+            {
+                File.Delete(tmp);
+            }
+        }
+
+        return !existed;
     }
 
     private int Create(ParsedArgs args)

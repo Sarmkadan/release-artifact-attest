@@ -82,6 +82,53 @@ public class CliTests
     }
 
     [Fact]
+    public void Keygen_LeavesOnlyPemAndPub()
+    {
+        using var dir = new TempDir();
+        var key = Path.Combine(dir.Path, "k");
+
+        Assert.Equal(0, Run("keygen", "-o", key).Code);
+
+        var names = Directory.GetFileSystemEntries(dir.Path).Select(p => Path.GetFileName(p)!).Order().ToArray();
+        Assert.Equal(["k.pem", "k.pub"], names);
+    }
+
+    [Fact]
+    public void Keygen_ForceOverWorldReadableFile_ResultIsOwnerOnly()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var dir = new TempDir();
+        var key = Path.Combine(dir.Path, "k");
+        File.WriteAllText(key + ".pem", "old");
+        File.WriteAllText(key + ".pub", "old");
+        File.SetUnixFileMode(key + ".pem", UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+
+        Assert.Equal(0, Run("keygen", "-o", key, "--force").Code);
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(key + ".pem"));
+        Assert.NotEqual("old", File.ReadAllText(key + ".pem"));
+        Assert.NotEqual("old", File.ReadAllText(key + ".pub"));
+    }
+
+    [Fact]
+    public void Keygen_PublicPathIsDirectory_ExitsTwoAndLeavesNoPrivateKey()
+    {
+        using var dir = new TempDir();
+        var key = Path.Combine(dir.Path, "k");
+        Directory.CreateDirectory(key + ".pub");
+
+        var (code, _, _) = Run("keygen", "-o", key);
+
+        Assert.Equal(2, code);
+        Assert.False(File.Exists(key + ".pem"));
+        Assert.Empty(Directory.GetFiles(dir.Path, "*.tmp", SearchOption.AllDirectories));
+    }
+
+    [Fact]
     public void Compare_TwoBuilds_ReportsReproducibility()
     {
         using var dir = new TempDir();
