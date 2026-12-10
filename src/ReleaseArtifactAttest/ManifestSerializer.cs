@@ -39,6 +39,7 @@ public static class ManifestSerializer
             throw new InvalidDataException("Manifest is missing required 'files' or 'build' sections.");
         }
 
+        ManifestValidator.Validate(manifest);
         return manifest;
     }
 

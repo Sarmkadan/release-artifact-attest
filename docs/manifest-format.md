@@ -97,3 +97,18 @@ Readers keep unknown properties at the top level, inside `build`, `sbom` and eac
 entry, and include them in the re-canonicalised signed payload, so a reader that does not
 know a field still verifies a manifest signed with it. Any change to required fields, canonicalisation or the signing
 payload bumps `formatVersion`.
+
+## Validation
+
+Readers reject a manifest that is valid JSON but breaks any of these rules, with an error that names the entry
+(`files[i]`) or the path. Nothing is verified after a rejection.
+
+- every `files[]` element is an object, not `null`;
+- `path` is present and non-empty; it contains no `\`, no NUL character, does not start with `/`, does not start with a
+  drive prefix such as `C:`, and no `/`-separated segment is empty, `.` or `..`;
+- no two entries have the same `path` (ordinal comparison);
+- `sha256` is exactly 64 lowercase hex characters, and `size` is present and `>= 0`, for every entry that is not a
+  symbolic link. A symbolic link (`linkTarget` present) may omit both, or carry a valid `sha256` and `size` when
+  created with follow-symlinks;
+- when `signature` is present, `algorithm`, `keyId` and `value` are all present;
+- when `sbom` is present, `sha256` is 64 lowercase hex characters and `fileName` is non-empty.
