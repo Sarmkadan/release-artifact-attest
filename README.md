@@ -1,0 +1,67 @@
+# release-artifact-attest
+
+An offline-first CLI that builds a signed release manifest for .NET publish output - file hashes,
+optional CycloneDX SBOM digest, git commit and build environment - and verifies it at deploy time.
+
+## Why
+
+Supply-chain provenance usually means adopting Sigstore, a transparency log and an OIDC identity
+provider. Many teams ship to a handful of servers from one CI runner and only need to answer two
+questions at deploy time: *is this exactly what we built?* and *which commit and toolchain built it?*
+`attest` answers those with a local key pair and a single JSON file. Nothing talks to the network.
+
+## Install
+
+```bash
+dotnet pack src/ReleaseArtifactAttest -c Release -o ./nupkg
+dotnet tool install --tool-path ./tools ReleaseArtifactAttest --add-source ./nupkg
+./tools/attest --version
+```
+
+Or run from source: `dotnet run --project src/ReleaseArtifactAttest -- <command>`.
+
+## Quick start
+
+```bash
+# once: create a key pair (keep k.pem secret, ship k.pub to deploy hosts)
+attest keygen --alg ed25519 -o k          # or --alg ecdsa-p256
+
+# in CI, after `dotnet publish -o ./publish`
+attest create ./publish --key k.pem -o release.manifest.json --sbom bom.json
+
+# on the deploy host
+attest verify ./deployed --manifest release.manifest.json --pub k.pub
+#   signature: Valid
+#   added:    backdoor.dll
+#   modified: appsettings.json
+#   FAILED: deployment does not match the signed manifest
+
+# reproducible-build check: two independent builds of the same commit
+attest compare build-a.json build-b.json
+```
+
+Exit codes: `0` success, `1` verification or comparison failed, `2` usage or input error.
+
+The manifest itself is excluded from scanning when it lives inside the scanned directory; use
+`--exclude <name>` for other files that legitimately differ on the host.
+
+## What goes into the manifest
+
+- SHA-256 and size of every file under the publish directory;
+- git commit, exact tag and dirty flag of the source directory (`--source`, default: current directory);
+- target framework and RID from `*.deps.json`, SDK version from `ATTEST_SDK_VERSION` or the runtime version;
+- how many managed assemblies carry the `Reproducible` debug entry (i.e. were built with `Deterministic=true`);
+- optionally the digest of a CycloneDX JSON SBOM.
+
+The format is versioned and documented in [docs/manifest-format.md](docs/manifest-format.md).
+
+## Roadmap
+
+- v0.2: `--json` machine-readable output, glob excludes, manifest-relative SBOM lookup,
+  multiple trusted public keys, detached signature files, parallel hashing for large outputs.
+- Later, as optional plugins: Sigstore/Rekor transparency log upload, cloud KMS signers,
+  container image signing.
+
+## License
+
+MIT - see [LICENSE](LICENSE).

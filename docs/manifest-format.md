@@ -1,0 +1,69 @@
+# Manifest format, version 1
+
+A release manifest is a single JSON document, written in **canonical form**:
+
+- object keys sorted by ordinal (UTF-16 code unit) order, at every level;
+- no insignificant whitespace;
+- properties whose value is `null` are omitted;
+- UTF-8 without BOM; non-ASCII characters are written literally, not escaped.
+
+## Top level
+
+| Field           | Type    | Required | Description |
+|-----------------|---------|----------|-------------|
+| `formatVersion` | string  | yes      | `"1"`. Readers must reject versions they do not know. |
+| `tool`          | string  | yes      | Producer name and version, e.g. `release-artifact-attest/0.1.0`. |
+| `createdAt`     | string  | yes      | ISO 8601 UTC timestamp, truncated to whole seconds. |
+| `build`         | object  | yes      | Build context, see below. |
+| `sbom`          | object  | no       | CycloneDX SBOM reference, present when `--sbom` was supplied. |
+| `files`         | array   | yes      | One entry per file, sorted by `path`. |
+| `signature`     | object  | yes*     | Signature over the rest of the document. |
+
+## `files[]`
+
+| Field    | Type   | Description |
+|----------|--------|-------------|
+| `path`   | string | Path relative to the release root, `/` separators. |
+| `sha256` | string | Lowercase hex SHA-256 of the file content. |
+| `size`   | number | Size in bytes. |
+
+## `build`
+
+| Field                     | Type     | Description |
+|---------------------------|----------|-------------|
+| `gitCommit`               | string   | Full commit hash of `HEAD` in the source directory. |
+| `gitTag`                  | string   | Tag pointing exactly at `HEAD`, if any. |
+| `gitDirty`                | bool     | `true` when the working tree had uncommitted changes. |
+| `sdkVersion`              | string   | SDK version (`ATTEST_SDK_VERSION`), or `runtime <ver>` from `*.runtimeconfig.json`. |
+| `targetFramework`         | string   | From `runtimeTarget.name` in `*.deps.json`. |
+| `runtimeIdentifier`       | string   | RID from `*.deps.json` (absent for portable publishes). |
+| `assemblies`              | number   | Count of managed PE files. |
+| `deterministicAssemblies` | number   | Managed PE files with a `Reproducible` debug directory entry. |
+| `nonDeterministic`        | string[] | Paths of managed PE files without that entry. |
+
+## `sbom`
+
+| Field         | Type   | Description |
+|---------------|--------|-------------|
+| `format`      | string | Always `CycloneDX`. |
+| `specVersion` | string | `specVersion` from the SBOM. |
+| `fileName`    | string | File name of the SBOM. |
+| `sha256`      | string | SHA-256 of the SBOM file bytes. |
+
+## `signature`
+
+| Field       | Type   | Description |
+|-------------|--------|-------------|
+| `algorithm` | string | `ed25519` or `ecdsa-p256-sha256`. |
+| `keyId`     | string | First 16 hex chars of SHA-256 over the DER SubjectPublicKeyInfo. |
+| `value`     | string | Base64 signature. Ed25519: 64 bytes (RFC 8032). ECDSA: 64 bytes IEEE P1363 `r||s`. |
+
+The signed payload is the canonical JSON of the manifest **with the `signature` property removed**.
+Verifiers must re-canonicalise the parsed document rather than trust the file bytes.
+
+## Versioning
+
+Additive, optional fields may be introduced within version 1; readers ignore unknown fields
+(they are not part of the re-canonicalised payload in v0.1, so v0.1 verifiers will report
+such manifests as invalid - adding fields therefore requires a version bump). Any change to
+required fields, canonicalisation or the signing payload bumps `formatVersion`.
