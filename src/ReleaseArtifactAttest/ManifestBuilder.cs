@@ -19,6 +19,12 @@ public sealed record CreateOptions
     /// When true, symlinks to files are hashed through their target. See <see cref="ArtifactScanner.Scan"/>.
     /// </summary>
     public bool FollowSymlinks { get; init; }
+
+    /// <summary>
+    /// When true, paths that differ only by case are accepted. Such a manifest cannot be fully verified on a
+    /// case-insensitive file system, where the two files cannot exist side by side.
+    /// </summary>
+    public bool AllowCaseCollisions { get; init; }
 }
 
 /// <summary>
@@ -41,6 +47,7 @@ public sealed class ManifestBuilder
         ArgumentNullException.ThrowIfNull(signer);
 
         var files = new ArtifactScanner(options.Exclude, options.FollowSymlinks).Scan(options.PublishDirectory);
+        EnsureNoPathCollisions(files, options.AllowCaseCollisions);
         var context = _contextReader.Read(options.PublishDirectory, options.SourceDirectory ?? Directory.GetCurrentDirectory(), files);
         var unsigned = new ReleaseManifest
         {
@@ -88,6 +95,30 @@ public sealed class ManifestBuilder
         }
 
         return new SbomReference("CycloneDX", specVersion, Path.GetFileName(path), ArtifactScanner.HashFile(path));
+    }
+
+    /// <summary>
+    /// Rejects two entries with the same path, and, unless <paramref name="allowCaseCollisions"/> is true, two paths
+    /// that differ only by case. Such paths would collide on Windows and macOS, so the manifest could not be verified there.
+    /// </summary>
+    internal static void EnsureNoPathCollisions(IEnumerable<FileEntry> files, bool allowCaseCollisions)
+    {
+        var exact = new HashSet<string>(StringComparer.Ordinal);
+        var folded = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in files)
+        {
+            if (!exact.Add(file.Path))
+            {
+                throw new InvalidDataException($"Two files have the same path '{file.Path}' after Unicode NFC normalisation.");
+            }
+
+            if (!folded.TryAdd(file.Path, file.Path) && !allowCaseCollisions)
+            {
+                throw new InvalidDataException(
+                    $"Paths '{folded[file.Path]}' and '{file.Path}' differ only by case and would collide on case-insensitive file systems. " +
+                    "Rename one of them, or pass --allow-case-collisions to create the manifest anyway.");
+            }
+        }
     }
 
     private static DateTimeOffset TruncateToSeconds(DateTimeOffset value) =>

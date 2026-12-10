@@ -120,6 +120,7 @@ public sealed class AttestCli
             SbomPath = args.Get("--sbom"),
             Exclude = exclude,
             FollowSymlinks = args.Has("--follow-symlinks"),
+            AllowCaseCollisions = args.Has("--allow-case-collisions"),
         }, signer);
         (signer as IDisposable)?.Dispose();
 
@@ -209,6 +210,11 @@ public sealed class AttestCli
         {
             _out.WriteLine($"  modified: {path}");
         }
+
+        foreach (var rename in diff.CaseRenamed)
+        {
+            _out.WriteLine($"  renamed (case): {rename.From} -> {rename.To}");
+        }
     }
 
     private static string SinglePositional(ParsedArgs args, string what)
@@ -226,7 +232,7 @@ public sealed class AttestCli
         w.WriteLine("""
             usage:
               attest keygen [--alg ed25519|ecdsa-p256] [-o basename] [--force]
-              attest create <publish-dir> --key key.pem [-o release.manifest.json] [--sbom bom.json] [--source dir] [--exclude name] [--follow-symlinks]
+              attest create <publish-dir> --key key.pem [-o release.manifest.json] [--sbom bom.json] [--source dir] [--exclude name] [--follow-symlinks] [--allow-case-collisions]
               attest verify <deployed-dir> --manifest m.json --pub key.pub [--sbom bom.json] [--exclude name] [--follow-symlinks]
               attest compare <m1.json> <m2.json>
               attest --version

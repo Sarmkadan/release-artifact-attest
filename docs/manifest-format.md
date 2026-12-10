@@ -23,10 +23,23 @@ A release manifest is a single JSON document, written in **canonical form**:
 
 | Field        | Type   | Description |
 |--------------|--------|-------------|
-| `path`       | string | Path relative to the release root, `/` separators. |
+| `path`       | string | Path relative to the release root, `/` separators, Unicode NFC. |
 | `sha256`     | string | Lowercase hex SHA-256 of the file content. Absent for symlinks, unless the manifest was created with follow-symlinks (see below). |
 | `size`       | number | Size in bytes. Absent for symlinks, unless the manifest was created with follow-symlinks. |
 | `linkTarget` | string | Present only for symbolic links: the target exactly as stored in the link, `/` separators, normally relative to the link's directory. |
+
+### Paths
+
+Paths and link targets are stored in Unicode NFC, so a name written as NFD on macOS and as NFC elsewhere is one entry.
+Verifiers normalise both sides to NFC before comparing, so manifests written by earlier versions still match.
+
+Two entries with the same path after normalisation are never allowed. Creation also rejects two paths that differ only
+by case (for example `Lib.dll` and `lib.dll`), because they would collide on case-insensitive file systems such as
+Windows and macOS. `--allow-case-collisions` accepts them anyway; such a manifest cannot be fully verified on those hosts.
+
+Verification reports a path that is missing from the manifest and present on disk under a different case, or the
+reverse, as `renamed (case)` rather than as a separate removal and addition. A case-only rename fails verification
+like any other difference.
 
 ### Symbolic links
 

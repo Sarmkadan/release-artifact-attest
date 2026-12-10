@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -32,7 +33,7 @@ public sealed class ArtifactScanner
 
     public ArtifactScanner(IEnumerable<string>? excludedFileNames = null, bool followSymlinks = false)
     {
-        _excludedFileNames = excludedFileNames?.ToArray() ?? [];
+        _excludedFileNames = excludedFileNames?.Select(NormalizePath).ToArray() ?? [];
         _followSymlinks = followSymlinks;
     }
 
@@ -68,7 +69,11 @@ public sealed class ArtifactScanner
         return Convert.ToHexStringLower(SHA256.HashData(stream));
     }
 
-    internal static string NormalizePath(string relative) => relative.Replace('\\', '/');
+    /// <summary>
+    /// Converts a relative path to the form stored in manifests: <c>/</c> separators and Unicode NFC, so that a name
+    /// written as NFD on macOS and as NFC elsewhere produces the same entry.
+    /// </summary>
+    internal static string NormalizePath(string relative) => relative.Replace('\\', '/').Normalize(NormalizationForm.FormC);
 
     private void Walk(string fullRoot, string resolvedRoot, string directory, List<FileEntry> entries)
     {

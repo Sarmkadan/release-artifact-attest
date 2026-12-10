@@ -1,32 +1,79 @@
+using System.Text;
+
 namespace ReleaseArtifactAttest;
 
 /// <summary>
-/// Difference between two file sets.
+/// A path that is in the manifest as <see cref="From"/> and on disk as <see cref="To"/>, where the two differ only by case.
+/// </summary>
+public sealed record CaseRename(string From, string To);
+
+/// <summary>
+/// Difference between two file sets. Paths are compared in Unicode NFC. A path that appears only on one side with a
+/// counterpart on the other side that differs only by case is reported in <see cref="CaseRenamed"/>, not as add and remove.
 /// </summary>
 public sealed record FileDiff(
     IReadOnlyList<string> Added,
     IReadOnlyList<string> Removed,
-    IReadOnlyList<string> Modified)
+    IReadOnlyList<string> Modified,
+    IReadOnlyList<CaseRename> CaseRenamed)
 {
-    public bool IsEmpty => Added.Count == 0 && Removed.Count == 0 && Modified.Count == 0;
+    public bool IsEmpty => Added.Count == 0 && Removed.Count == 0 && Modified.Count == 0 && CaseRenamed.Count == 0;
 
     /// <summary>
     /// Compares <paramref name="expected"/> (the manifest) to <paramref name="actual"/> (what is on disk).
+    /// Throws <see cref="InvalidDataException"/> when two entries of one side have the same path after NFC normalisation.
     /// </summary>
     public static FileDiff Compute(IEnumerable<FileEntry> expected, IEnumerable<FileEntry> actual)
     {
-        var expectedMap = expected.ToDictionary(f => f.Path, StringComparer.Ordinal);
-        var actualMap = actual.ToDictionary(f => f.Path, StringComparer.Ordinal);
+        var expectedMap = ByPath(expected);
+        var actualMap = ByPath(actual);
 
-        var added = actualMap.Keys.Where(k => !expectedMap.ContainsKey(k)).Order(StringComparer.Ordinal).ToList();
-        var removed = expectedMap.Keys.Where(k => !actualMap.ContainsKey(k)).Order(StringComparer.Ordinal).ToList();
+        var addedKeys = actualMap.Keys.Where(k => !expectedMap.ContainsKey(k)).Order(StringComparer.Ordinal).ToList();
+        var removedKeys = expectedMap.Keys.Where(k => !actualMap.ContainsKey(k)).Order(StringComparer.Ordinal).ToList();
+
+        // Pair each removed path with an added path that differs only by case. Ordinal equality is impossible here,
+        // because a path cannot be both missing from one map and present in the other.
+        var unpairedAdded = addedKeys.ToList();
+        var removed = new List<string>();
+        var caseRenamed = new List<CaseRename>();
+        foreach (var key in removedKeys)
+        {
+            var index = unpairedAdded.FindIndex(a => string.Equals(a, key, StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+            {
+                removed.Add(key);
+            }
+            else
+            {
+                caseRenamed.Add(new CaseRename(key, unpairedAdded[index]));
+                unpairedAdded.RemoveAt(index);
+            }
+        }
+
         // A regular file replaced by a symlink (or the reverse) differs in LinkTarget, so it counts as modified.
         var modified = expectedMap
             .Where(p => actualMap.TryGetValue(p.Key, out var a)
-                && (a.LinkTarget != p.Value.LinkTarget || a.Sha256 != p.Value.Sha256 || a.Size != p.Value.Size))
+                && (Nfc(a.LinkTarget) != Nfc(p.Value.LinkTarget) || a.Sha256 != p.Value.Sha256 || a.Size != p.Value.Size))
             .Select(p => p.Key).Order(StringComparer.Ordinal).ToList();
-        return new FileDiff(added, removed, modified);
+        return new FileDiff(unpairedAdded, removed, modified, caseRenamed);
     }
+
+    private static Dictionary<string, FileEntry> ByPath(IEnumerable<FileEntry> entries)
+    {
+        var map = new Dictionary<string, FileEntry>(StringComparer.Ordinal);
+        foreach (var entry in entries)
+        {
+            var key = entry.Path.Normalize(NormalizationForm.FormC);
+            if (!map.TryAdd(key, entry))
+            {
+                throw new InvalidDataException($"Path '{key}' is listed more than once after Unicode NFC normalisation.");
+            }
+        }
+
+        return map;
+    }
+
+    private static string? Nfc(string? value) => value?.Normalize(NormalizationForm.FormC);
 }
 
 public enum SignatureStatus
