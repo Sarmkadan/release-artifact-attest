@@ -43,7 +43,7 @@ attest compare build-a.json build-b.json
 Exit codes: `0` success, `1` verification or comparison failed, `2` usage or input error.
 
 The manifest itself is excluded from scanning when it lives inside the scanned directory; use
-`--exclude <name>` for other files that legitimately differ on the host.
+`--exclude <name>` for other files that legitimately differ on the host. Excluded files are ignored on both the manifest and the disk side at verify time, so an excluded file listed in the manifest is not reported as removed or modified.
 
 ## What goes into the manifest
 

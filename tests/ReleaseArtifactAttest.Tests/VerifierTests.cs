@@ -39,6 +39,48 @@ public class VerifierTests
         Assert.Equal(["appsettings.json"], result.Files.Modified);
     }
 
+    [Fact]
+    public void Verify_ExcludedFileListedInManifestAndModified_Succeeds()
+    {
+        using var dir = new TempDir();
+        var (manifest, pair) = Build(dir);
+        dir.Write("appsettings.json", """{"x":1}""");
+
+        var result = new Verifier(KeyFiles.LoadVerifier(pair.PublicKeyPem)).Verify(manifest, dir.Path, ["appsettings.json"]);
+
+        Assert.True(result.Success);
+        Assert.True(result.Files.IsEmpty);
+    }
+
+    [Fact]
+    public void Verify_ExcludedFileListedInManifestAndDeleted_Succeeds()
+    {
+        using var dir = new TempDir();
+        var (manifest, pair) = Build(dir);
+        File.Delete(Path.Combine(dir.Path, "wwwroot", "index.html"));
+
+        var result = new Verifier(KeyFiles.LoadVerifier(pair.PublicKeyPem)).Verify(manifest, dir.Path, ["wwwroot/index.html"]);
+
+        Assert.True(result.Success);
+        Assert.Empty(result.Files.Removed);
+    }
+
+    [Fact]
+    public void Verify_ExcludeDoesNotHideOtherChanges()
+    {
+        using var dir = new TempDir();
+        var (manifest, pair) = Build(dir);
+        dir.Write("appsettings.json", """{"x":1}""");
+        dir.Write("extra.dll", "x");
+
+        var result = new Verifier(KeyFiles.LoadVerifier(pair.PublicKeyPem)).Verify(manifest, dir.Path, ["appsettings.json"]);
+
+        Assert.False(result.Success);
+        Assert.Equal(["extra.dll"], result.Files.Added);
+        Assert.Empty(result.Files.Removed);
+        Assert.Empty(result.Files.Modified);
+    }
+
     [UnixOnlyFact]
     public void Verify_RegularFileReplacedBySymlink_IsModified()
     {

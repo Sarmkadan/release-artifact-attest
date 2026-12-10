@@ -201,7 +201,7 @@ public sealed class ArtifactScanner
         return string.Equals(path, root, comparison) || path.StartsWith(prefix, comparison);
     }
 
-    private bool IsExcluded(string relative)
+    internal bool IsExcluded(string relative)
     {
         var name = System.IO.Path.GetFileName(relative);
         return _excludedFileNames.Any(x => string.Equals(x, name, StringComparison.Ordinal) || string.Equals(x, relative, StringComparison.Ordinal));

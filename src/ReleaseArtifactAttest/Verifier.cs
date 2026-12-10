@@ -144,8 +144,10 @@ public sealed class Verifier
     public VerificationResult Verify(ReleaseManifest manifest, string deployedDirectory, IEnumerable<string>? exclude = null, string? sbomPath = null, bool followSymlinks = false)
     {
         var signature = CheckSignature(manifest);
-        var actual = new ArtifactScanner(exclude, followSymlinks).Scan(deployedDirectory);
-        var diff = FileDiff.Compute(manifest.Files, actual);
+        var scanner = new ArtifactScanner(exclude, followSymlinks);
+        var actual = scanner.Scan(deployedDirectory);
+        var expected = manifest.Files.Where(f => !scanner.IsExcluded(f.Path));
+        var diff = FileDiff.Compute(expected, actual);
 
         string? sbomError = null;
         if (sbomPath is not null)
