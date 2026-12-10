@@ -63,7 +63,8 @@ Verifiers must re-canonicalise the parsed document rather than trust the file by
 
 ## Versioning
 
-Additive, optional fields may be introduced within version 1; readers ignore unknown fields
-(they are not part of the re-canonicalised payload in v0.1, so v0.1 verifiers will report
-such manifests as invalid - adding fields therefore requires a version bump). Any change to
-required fields, canonicalisation or the signing payload bumps `formatVersion`.
+Additive, optional fields may be introduced within version 1 and are forward-compatible.
+Readers keep unknown properties at the top level, inside `build`, `sbom` and each `files[]`
+entry, and include them in the re-canonicalised signed payload, so a reader that does not
+know a field still verifies a manifest signed with it. Any change to required fields, canonicalisation or the signing
+payload bumps `formatVersion`.

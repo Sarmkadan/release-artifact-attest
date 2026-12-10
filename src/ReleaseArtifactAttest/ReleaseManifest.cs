@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace ReleaseArtifactAttest;
@@ -29,6 +30,12 @@ public sealed record ReleaseManifest
 
     [JsonPropertyName("signature")]
     public ManifestSignature? Signature { get; init; }
+
+    /// <summary>
+    /// Properties this version does not model, kept verbatim so they remain part of the signed payload.
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> Extensions { get; init; } = [];
 }
 
 /// <summary>
@@ -38,7 +45,14 @@ public sealed record SbomReference(
     [property: JsonPropertyName("format")] string Format,
     [property: JsonPropertyName("specVersion")] string? SpecVersion,
     [property: JsonPropertyName("fileName")] string FileName,
-    [property: JsonPropertyName("sha256")] string Sha256);
+    [property: JsonPropertyName("sha256")] string Sha256)
+{
+    /// <summary>
+    /// Properties this version does not model, kept verbatim so they remain part of the signed payload.
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> Extensions { get; init; } = [];
+}
 
 /// <summary>
 /// Detached signature over the canonical JSON of the manifest without the signature field.

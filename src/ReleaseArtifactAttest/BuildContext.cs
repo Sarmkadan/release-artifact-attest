@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace ReleaseArtifactAttest;
@@ -33,4 +34,10 @@ public sealed record BuildContext
 
     [JsonPropertyName("nonDeterministic")]
     public IReadOnlyList<string> NonDeterministic { get; init; } = [];
+
+    /// <summary>
+    /// Properties this version does not model, kept verbatim so they remain part of the signed payload.
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> Extensions { get; init; } = [];
 }

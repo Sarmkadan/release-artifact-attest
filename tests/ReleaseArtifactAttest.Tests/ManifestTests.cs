@@ -1,7 +1,68 @@
+using System.Text.Json.Nodes;
+
 namespace ReleaseArtifactAttest.Tests;
 
 public class ManifestTests
 {
+    /// <summary>
+    /// Simulates a newer producer: adds an unknown top-level field, an unknown build field and an unknown file field,
+    /// then signs the resulting canonical payload with <paramref name="signer"/>.
+    /// </summary>
+    private static JsonObject AddFieldsAndResign(ReleaseManifest manifest, ISigner signer)
+    {
+        var node = JsonNode.Parse(ManifestSerializer.Serialize(manifest))!.AsObject();
+        node["releaseChannel"] = "stable";
+        node["build"]!.AsObject()["buildHost"] = "runner-7";
+        node["files"]!.AsArray()[0]!.AsObject()["mirror"] = "cdn-eu";
+
+        node.Remove("signature");
+        var signature = signer.Sign(CanonicalJson.Canonicalize(node));
+        node["signature"] = new JsonObject
+        {
+            ["algorithm"] = signer.Algorithm,
+            ["keyId"] = signer.KeyId,
+            ["value"] = Convert.ToBase64String(signature),
+        };
+        return node;
+    }
+
+    [Fact]
+    public void Load_ManifestWithUnknownFields_VerifiesWhenResigned()
+    {
+        using var dir = new TempDir();
+        Fixtures.PopulatePublish(dir);
+        var pair = KeyFiles.Generate(SignatureAlgorithms.Ed25519);
+        var signer = KeyFiles.LoadSigner(pair.PrivateKeyPem);
+        var manifest = Fixtures.Builder().Create(new CreateOptions { PublishDirectory = dir.Path }, signer);
+        var path = dir.Write("m.json", AddFieldsAndResign(manifest, signer).ToJsonString());
+
+        var loaded = ManifestSerializer.Load(path);
+
+        Assert.Equal(SignatureStatus.Valid, new Verifier(KeyFiles.LoadVerifier(pair.PublicKeyPem)).CheckSignature(loaded));
+    }
+
+    [Fact]
+    public void Load_TamperedUnknownFields_AreInvalid()
+    {
+        using var dir = new TempDir();
+        Fixtures.PopulatePublish(dir);
+        var pair = KeyFiles.Generate(SignatureAlgorithms.Ed25519);
+        var signer = KeyFiles.LoadSigner(pair.PrivateKeyPem);
+        var manifest = Fixtures.Builder().Create(new CreateOptions { PublishDirectory = dir.Path }, signer);
+        var verifier = new Verifier(KeyFiles.LoadVerifier(pair.PublicKeyPem));
+
+        var topLevel = AddFieldsAndResign(manifest, signer);
+        topLevel["releaseChannel"] = "canary";
+        var topLevelPath = dir.Write("top.json", topLevel.ToJsonString());
+
+        var nested = AddFieldsAndResign(manifest, signer);
+        nested["build"]!.AsObject()["buildHost"] = "runner-8";
+        var nestedPath = dir.Write("nested.json", nested.ToJsonString());
+
+        Assert.Equal(SignatureStatus.Invalid, verifier.CheckSignature(ManifestSerializer.Load(topLevelPath)));
+        Assert.Equal(SignatureStatus.Invalid, verifier.CheckSignature(ManifestSerializer.Load(nestedPath)));
+    }
+
     [Fact]
     public void Create_ProducesSignedManifestWithBuildContext()
     {

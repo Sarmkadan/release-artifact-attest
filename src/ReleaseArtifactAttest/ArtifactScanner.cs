@@ -1,11 +1,20 @@
 using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace ReleaseArtifactAttest;
 
 /// <summary>
 /// A single file in a release, identified by its path relative to the release root.
 /// </summary>
-public sealed record FileEntry(string Path, string Sha256, long Size);
+public sealed record FileEntry(string Path, string Sha256, long Size)
+{
+    /// <summary>
+    /// Properties this version does not model, kept verbatim so they remain part of the signed payload.
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> Extensions { get; init; } = [];
+}
 
 /// <summary>
 /// Walks a publish directory and computes a SHA-256 digest for every file.
