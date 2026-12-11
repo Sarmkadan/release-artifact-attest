@@ -146,25 +146,57 @@ public sealed class BuildContextReader
         try
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(config));
-            if (doc.RootElement.TryGetProperty("runtimeOptions", out var options))
+            if (doc.RootElement.ValueKind != JsonValueKind.Object
+                || !doc.RootElement.TryGetProperty("runtimeOptions", out var options)
+                || options.ValueKind != JsonValueKind.Object)
             {
-                if (options.TryGetProperty("framework", out var fw) && fw.TryGetProperty("version", out var v))
+                return null;
+            }
+
+            // Candidates in priority order: "framework" (single), "frameworks" (multi-framework apps such as ASP.NET Core),
+            // "includedFrameworks" (self-contained). Microsoft.NETCore.App wins; otherwise the first usable entry.
+            var candidates = new List<JsonElement>();
+            if (options.TryGetProperty("framework", out var single))
+            {
+                candidates.Add(single);
+            }
+
+            if (options.TryGetProperty("frameworks", out var many) && many.ValueKind == JsonValueKind.Array)
+            {
+                candidates.AddRange(many.EnumerateArray());
+            }
+
+            if (options.TryGetProperty("includedFrameworks", out var included) && included.ValueKind == JsonValueKind.Array)
+            {
+                candidates.AddRange(included.EnumerateArray());
+            }
+
+            string? fallback = null;
+            foreach (var candidate in candidates)
+            {
+                if (candidate.ValueKind != JsonValueKind.Object
+                    || !candidate.TryGetProperty("version", out var version)
+                    || version.ValueKind != JsonValueKind.String
+                    || version.GetString() is not { Length: > 0 } text)
                 {
-                    return "runtime " + v.GetString();
+                    continue;
                 }
 
-                if (options.TryGetProperty("includedFrameworks", out var inc) && inc.ValueKind == JsonValueKind.Array && inc.GetArrayLength() > 0
-                    && inc[0].TryGetProperty("version", out var iv))
+                if (candidate.TryGetProperty("name", out var name)
+                    && name.ValueKind == JsonValueKind.String
+                    && string.Equals(name.GetString(), "Microsoft.NETCore.App", StringComparison.Ordinal))
                 {
-                    return "runtime " + iv.GetString();
+                    return "runtime " + text;
                 }
+
+                fallback ??= text;
             }
+
+            return fallback is null ? null : "runtime " + fallback;
         }
         catch (JsonException)
         {
             return null;
         }
-
-        return null;
     }
 }

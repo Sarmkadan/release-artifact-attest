@@ -63,7 +63,7 @@ With `--follow-symlinks` (create and verify must use the same setting):
 | `gitCommit`               | string   | Full commit hash of `HEAD` in the source directory. |
 | `gitTag`                  | string   | Tag pointing exactly at `HEAD`, if any. |
 | `gitDirty`                | bool     | `true` when the working tree had uncommitted changes. |
-| `sdkVersion`              | string   | SDK version (`ATTEST_SDK_VERSION`), or `runtime <ver>` from `*.runtimeconfig.json`. |
+| `sdkVersion`              | string   | SDK version (`ATTEST_SDK_VERSION`), or `runtime <ver>` from the first `*.runtimeconfig.json` (`framework`, `frameworks` or `includedFrameworks`; `Microsoft.NETCore.App` preferred). |
 | `targetFramework`         | string   | From `runtimeTarget.name` in `*.deps.json`. |
 | `runtimeIdentifier`       | string   | RID from `*.deps.json` (absent for portable publishes). |
 | `assemblies`              | number   | Count of managed PE files. |
