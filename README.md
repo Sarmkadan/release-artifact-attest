@@ -59,6 +59,23 @@ A publish directory with no files left after exclusions is refused by `create` (
 
 The format is versioned and documented in [docs/manifest-format.md](docs/manifest-format.md).
 
+## Integration tests
+
+`tests/ReleaseArtifactAttest.IntegrationTests` publishes a generated console app with the real SDK, twice, and checks
+the manifests `attest create` writes for both publishes. It is not part of the solution and is skipped unless
+`ATTEST_INTEGRATION=1` is set, so the default `dotnet test` stays fast and offline.
+
+Requirements: .NET 10 SDK on Linux x64 (the `linux-x64` apphost pack ships with the SDK), and the xunit packages in
+the NuGet cache. The first restore of the test project needs network access; the generated app needs no packages.
+
+```bash
+ATTEST_INTEGRATION=1 dotnet test tests/ReleaseArtifactAttest.IntegrationTests
+```
+
+The generated app is restored once, then published twice with `--no-restore`. The tests cover a deterministic build
+(two publishes are reproducible) and a `<Deterministic>false</Deterministic>` build (the assembly is listed under
+`nonDeterministic` and the comparison is not reproducible).
+
 ## Roadmap
 
 - v0.2: `--json` machine-readable output, glob excludes, manifest-relative SBOM lookup,
