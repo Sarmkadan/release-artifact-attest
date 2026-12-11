@@ -42,12 +42,12 @@ public sealed class ManifestBuilder
         _time = time ?? TimeProvider.System;
     }
 
-    public ReleaseManifest Create(CreateOptions options, ISigner signer)
+    public ReleaseManifest Create(CreateOptions options, ISigner signer, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(signer);
 
-        var files = new ArtifactScanner(options.Exclude, options.FollowSymlinks).Scan(options.PublishDirectory);
+        var files = new ArtifactScanner(options.Exclude, options.FollowSymlinks).Scan(options.PublishDirectory, ct);
         EnsureNoPathCollisions(files, options.AllowCaseCollisions);
         var context = _contextReader.Read(options.PublishDirectory, options.SourceDirectory ?? Directory.GetCurrentDirectory(), files);
         var unsigned = new ReleaseManifest

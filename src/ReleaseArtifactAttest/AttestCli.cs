@@ -12,6 +12,7 @@ public sealed class AttestCli
     public const int Ok = 0;
     public const int Failed = 1;
     public const int UsageError = 2;
+    public const int Cancelled = 130;
 
     private readonly TextWriter _out;
     private readonly TextWriter _err;
@@ -28,7 +29,10 @@ public sealed class AttestCli
         _sdkProbe = sdkProbe;
     }
 
-    public int Run(string[] args)
+    /// <summary>
+    /// Runs one command. Cancelling <paramref name="ct"/> stops a scan and returns <see cref="Cancelled"/> with no output file written.
+    /// </summary>
+    public int Run(string[] args, CancellationToken ct = default)
     {
         if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
         {
@@ -52,12 +56,17 @@ public sealed class AttestCli
             return args[0] switch
             {
                 "keygen" => Keygen(parsed),
-                "create" => Create(parsed),
-                "verify" => Verify(parsed),
+                "create" => Create(parsed, ct),
+                "verify" => Verify(parsed, ct),
                 "compare" => Compare(parsed),
                 "--version" => Version(),
                 _ => Unknown(args[0]),
             };
+        }
+        catch (OperationCanceledException)
+        {
+            _err.WriteLine("error: cancelled");
+            return Cancelled;
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or InvalidDataException or CryptographicException or UnauthorizedAccessException or JsonException)
         {
@@ -154,7 +163,7 @@ public sealed class AttestCli
         return !existed;
     }
 
-    private int Create(ParsedArgs args)
+    private int Create(ParsedArgs args, CancellationToken ct)
     {
         var dir = SinglePositional(args, "publish directory");
         var signer = KeyFiles.LoadSigner(File.ReadAllText(args.Require("--key")));
@@ -177,7 +186,7 @@ public sealed class AttestCli
             Exclude = exclude,
             FollowSymlinks = args.Has("--follow-symlinks"),
             AllowCaseCollisions = args.Has("--allow-case-collisions"),
-        }, signer);
+        }, signer, ct);
         (signer as IDisposable)?.Dispose();
 
         ManifestSerializer.Save(manifest, output);
@@ -195,7 +204,7 @@ public sealed class AttestCli
         return Ok;
     }
 
-    private int Verify(ParsedArgs args)
+    private int Verify(ParsedArgs args, CancellationToken ct)
     {
         var dir = SinglePositional(args, "deployed directory");
         var manifestPath = args.Require("--manifest");
@@ -210,7 +219,7 @@ public sealed class AttestCli
             exclude.Add(ArtifactScanner.NormalizePath(Path.GetRelativePath(dirFull, manifestFull)));
         }
 
-        var result = new Verifier(key).Verify(manifest, dir, exclude, args.Get("--sbom"), args.Has("--follow-symlinks"));
+        var result = new Verifier(key).Verify(manifest, dir, exclude, args.Get("--sbom"), args.Has("--follow-symlinks"), ct);
         (key as IDisposable)?.Dispose();
 
         _out.WriteLine($"signature: {result.Signature}");

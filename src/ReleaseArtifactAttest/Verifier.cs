@@ -140,12 +140,13 @@ public sealed class Verifier
     /// Verifies <paramref name="deployedDirectory"/>. Files listed in <paramref name="exclude"/> (for example the manifest itself) are ignored on disk.
     /// When <paramref name="sbomPath"/> is supplied, its digest must match the manifest's SBOM reference.
     /// <paramref name="followSymlinks"/> must match the setting used when the manifest was created.
+    /// Cancelling <paramref name="ct"/> throws <see cref="OperationCanceledException"/> instead of returning a result.
     /// </summary>
-    public VerificationResult Verify(ReleaseManifest manifest, string deployedDirectory, IEnumerable<string>? exclude = null, string? sbomPath = null, bool followSymlinks = false)
+    public VerificationResult Verify(ReleaseManifest manifest, string deployedDirectory, IEnumerable<string>? exclude = null, string? sbomPath = null, bool followSymlinks = false, CancellationToken ct = default)
     {
         var signature = CheckSignature(manifest);
         var scanner = new ArtifactScanner(exclude, followSymlinks);
-        var actual = scanner.Scan(deployedDirectory);
+        var actual = scanner.Scan(deployedDirectory, ct);
         var expected = manifest.Files.Where(f => !scanner.IsExcluded(f.Path));
         var diff = FileDiff.Compute(expected, actual);
 

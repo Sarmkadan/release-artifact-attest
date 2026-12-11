@@ -75,6 +75,28 @@ public class CliTests
     }
 
     [Fact]
+    public void Create_Cancelled_Returns130AndWritesNoManifest()
+    {
+        using var dir = new TempDir();
+        var publish = dir.Sub("publish");
+        Fixtures.PopulatePublish(dir, "publish");
+        var key = Path.Combine(dir.Path, "k");
+        var manifest = Path.Combine(dir.Path, "release.manifest.json");
+        Run("keygen", "-o", key);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var o = new StringWriter();
+        var e = new StringWriter();
+        var cli = new AttestCli(o, e, new FakeGitProvider(Fixtures.Git), new FixedTimeProvider(DateTimeOffset.UnixEpoch), () => "10.0.100");
+
+        var code = cli.Run(["create", publish, "--key", key + ".pem", "-o", manifest], cts.Token);
+
+        Assert.Equal(130, code);
+        Assert.Contains("error: cancelled", e.ToString());
+        Assert.False(File.Exists(manifest));
+    }
+
+    [Fact]
     public void Keygen_ExistingFiles_RefusesWithoutForce()
     {
         using var dir = new TempDir();

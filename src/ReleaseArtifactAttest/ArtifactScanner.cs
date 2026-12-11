@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -28,6 +29,8 @@ public sealed record FileEntry(
 /// </summary>
 public sealed class ArtifactScanner
 {
+    private const int HashBufferSize = 80 * 1024;
+
     private readonly IReadOnlyList<string> _excludedFileNames;
     private readonly bool _followSymlinks;
 
@@ -42,8 +45,10 @@ public sealed class ArtifactScanner
     /// Symbolic links are recorded with their stored target and are never traversed, so a link to a directory
     /// contributes one entry. With follow-symlinks, a link to a file is hashed through its target; a link that is
     /// dangling or resolves outside <paramref name="root"/> throws <see cref="InvalidDataException"/>.
+    /// Cancellation is checked before each directory entry; a cancelled scan throws <see cref="OperationCanceledException"/>
+    /// and returns no partial result.
     /// </summary>
-    public IReadOnlyList<FileEntry> Scan(string root)
+    public IReadOnlyList<FileEntry> Scan(string root, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         var fullRoot = System.IO.Path.GetFullPath(root);
@@ -54,7 +59,7 @@ public sealed class ArtifactScanner
 
         var resolvedRoot = ResolvePhysicalPath(fullRoot) ?? fullRoot;
         var entries = new List<FileEntry>();
-        Walk(fullRoot, resolvedRoot, fullRoot, entries);
+        Walk(fullRoot, resolvedRoot, fullRoot, entries, ct);
 
         entries.Sort((a, b) => string.CompareOrdinal(a.Path, b.Path));
         return entries;
@@ -63,10 +68,41 @@ public sealed class ArtifactScanner
     /// <summary>
     /// Computes the lowercase hex SHA-256 digest of a file.
     /// </summary>
-    public static string HashFile(string path)
+    public static string HashFile(string path) => HashFileWithSize(path).Sha256;
+
+    /// <summary>
+    /// Computes the lowercase hex SHA-256 digest of a file and the number of bytes that were hashed, both from the same
+    /// read, so the size always belongs to the digest even if the file grows while it is read. The file may be open for
+    /// reading and writing by other processes. Throws <see cref="OperationCanceledException"/> if <paramref name="ct"/> is cancelled.
+    /// </summary>
+    public static (string Sha256, long Size) HashFileWithSize(string path, CancellationToken ct = default)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.SequentialScan);
-        return Convert.ToHexStringLower(SHA256.HashData(stream));
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, HashBufferSize, FileOptions.SequentialScan);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = ArrayPool<byte>.Shared.Rent(HashBufferSize);
+        try
+        {
+            long total = 0;
+            int read;
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                read = stream.Read(buffer, 0, buffer.Length);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                hash.AppendData(buffer, 0, read);
+                total += read;
+            }
+
+            return (Convert.ToHexStringLower(hash.GetHashAndReset()), total);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 
     /// <summary>
@@ -75,10 +111,11 @@ public sealed class ArtifactScanner
     /// </summary>
     internal static string NormalizePath(string relative) => relative.Replace('\\', '/').Normalize(NormalizationForm.FormC);
 
-    private void Walk(string fullRoot, string resolvedRoot, string directory, List<FileEntry> entries)
+    private void Walk(string fullRoot, string resolvedRoot, string directory, List<FileEntry> entries, CancellationToken ct)
     {
         foreach (var path in Directory.EnumerateFileSystemEntries(directory))
         {
+            ct.ThrowIfCancellationRequested();
             var relative = NormalizePath(System.IO.Path.GetRelativePath(fullRoot, path));
             if (IsExcluded(relative))
             {
@@ -89,21 +126,22 @@ public sealed class ArtifactScanner
             if (linkTarget is not null)
             {
                 entries.Add(_followSymlinks
-                    ? FollowLink(resolvedRoot, path, relative, NormalizePath(linkTarget))
+                    ? FollowLink(resolvedRoot, path, relative, NormalizePath(linkTarget), ct)
                     : new FileEntry(relative, null, null, NormalizePath(linkTarget)));
             }
             else if (Directory.Exists(path))
             {
-                Walk(fullRoot, resolvedRoot, path, entries);
+                Walk(fullRoot, resolvedRoot, path, entries, ct);
             }
             else
             {
-                entries.Add(new FileEntry(relative, HashFile(path), new FileInfo(path).Length));
+                var (sha256, size) = HashFileWithSize(path, ct);
+                entries.Add(new FileEntry(relative, sha256, size));
             }
         }
     }
 
-    private static FileEntry FollowLink(string resolvedRoot, string path, string relative, string linkTarget)
+    private static FileEntry FollowLink(string resolvedRoot, string path, string relative, string linkTarget, CancellationToken ct)
     {
         var resolved = ResolvePhysicalPath(path)
             ?? throw new InvalidDataException($"Symlink '{relative}' cannot be followed: its target does not exist.");
@@ -118,7 +156,8 @@ public sealed class ArtifactScanner
             return new FileEntry(relative, null, null, linkTarget);
         }
 
-        return new FileEntry(relative, HashFile(resolved), new FileInfo(resolved).Length, linkTarget);
+        var (sha256, size) = HashFileWithSize(resolved, ct);
+        return new FileEntry(relative, sha256, size, linkTarget);
     }
 
     /// <summary>

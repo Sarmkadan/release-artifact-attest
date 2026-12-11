@@ -70,6 +70,49 @@ public class ArtifactScannerTests
         Assert.Null(files[1].LinkTarget);
     }
 
+    [Fact]
+    public void HashFileWithSize_FileOpenForWriteByAnotherStream_StillHashes()
+    {
+        using var dir = new TempDir();
+        var path = dir.Write("live.log", "");
+        using var writer = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+        writer.Write(new byte[10]);
+        writer.Flush();
+
+        var (sha256, size) = ArtifactScanner.HashFileWithSize(path);
+
+        Assert.Equal(10, size);
+        Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(new byte[10])), sha256);
+    }
+
+    [Fact]
+    public void HashFileWithSize_ReturnsBytesActuallyRead()
+    {
+        using var dir = new TempDir();
+        var path = Path.Combine(dir.Path, "big.bin");
+        var content = new byte[3 * 1024 * 1024];
+        Random.Shared.NextBytes(content);
+        File.WriteAllBytes(path, content);
+
+        var (sha256, size) = ArtifactScanner.HashFileWithSize(path);
+
+        Assert.Equal(3 * 1024 * 1024, size);
+        Assert.Equal(ArtifactScanner.HashFile(path), sha256);
+    }
+
+    [Fact]
+    public void Scan_CancelledToken_ThrowsOperationCanceled()
+    {
+        using var dir = new TempDir();
+        dir.Write("a.txt", "a");
+        dir.Write("b.txt", "b");
+        dir.Write("c.txt", "c");
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        Assert.Throws<OperationCanceledException>(() => new ArtifactScanner().Scan(dir.Path, cts.Token));
+    }
+
     [UnixOnlyFact]
     public void Scan_DanglingSymlink_IsRecordedWithoutFollowing()
     {
