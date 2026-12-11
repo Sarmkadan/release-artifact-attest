@@ -15,52 +15,81 @@ public sealed class ParsedArgs
     {
         var result = new ParsedArgs();
         using var e = args.GetEnumerator();
+        var endOfOptions = false;
         while (e.MoveNext())
         {
             var arg = e.Current;
-            if (arg.StartsWith('-') && arg.Length > 1)
+            if (endOfOptions || !(arg.StartsWith('-') && arg.Length > 1))
             {
-                var name = arg switch
+                result.Positional.Add(arg);
+                continue;
+            }
+
+            if (arg == "--")
+            {
+                endOfOptions = true;
+                continue;
+            }
+
+            var eq = arg.IndexOf('=', StringComparison.Ordinal);
+            var name = Alias(eq >= 0 ? arg[..eq] : arg);
+            var inline = eq >= 0 ? arg[(eq + 1)..] : null;
+
+            if (s_flags.Contains(name))
+            {
+                if (inline is null || inline.Equals("true", StringComparison.OrdinalIgnoreCase))
                 {
-                    "-o" => "--output",
-                    "-k" => "--key",
-                    "-m" => "--manifest",
-                    _ => arg,
-                };
-                string value;
-                var eq = name.IndexOf('=', StringComparison.Ordinal);
-                if (eq > 0)
-                {
-                    value = name[(eq + 1)..];
-                    name = name[..eq];
+                    result.Record(name, "true");
                 }
-                else if (s_flags.Contains(name))
+                else if (!inline.Equals("false", StringComparison.OrdinalIgnoreCase))
                 {
-                    value = "true";
+                    throw new ArgumentException($"Option {name} does not take a value.");
                 }
-                else if (!e.MoveNext())
+
+                continue;
+            }
+
+            string value;
+            if (inline is not null)
+            {
+                if (inline.Length == 0)
                 {
                     throw new ArgumentException($"Option {name} requires a value.");
                 }
-                else
-                {
-                    value = e.Current;
-                }
 
-                if (!result._options.TryGetValue(name, out var list))
-                {
-                    result._options[name] = list = [];
-                }
-
-                list.Add(value);
+                value = inline;
+            }
+            else if (!e.MoveNext() || e.Current.StartsWith("--", StringComparison.Ordinal))
+            {
+                throw new ArgumentException($"Option {name} requires a value.");
             }
             else
             {
-                result.Positional.Add(arg);
+                value = e.Current;
             }
+
+            result.Record(name, value);
         }
 
         return result;
+    }
+
+    private static string Alias(string name) => name switch
+    {
+        "-o" => "--output",
+        "-k" => "--key",
+        "-m" => "--manifest",
+        _ => name,
+    };
+
+    private void Record(string name, string value)
+    {
+        if (!_options.TryGetValue(name, out var list))
+        {
+            _options[name] = list = [];
+        }
+
+        list.Add(value);
     }
 
     public string? Get(string name) => _options.TryGetValue(name, out var v) ? v[^1] : null;
