@@ -113,6 +113,11 @@ public sealed class AttestCli
             var other => throw new ArgumentException($"Unknown algorithm '{other}'. Use ed25519 or ecdsa-p256."),
         };
         var basePath = args.Get("--output") ?? "attest";
+        if (Path.EndsInDirectorySeparator(basePath))
+        {
+            throw new ArgumentException("--output must be a file base name, not a directory");
+        }
+
         var privPath = basePath + ".pem";
         var pubPath = basePath + ".pub";
         if (!args.Has("--force") && (File.Exists(privPath) || File.Exists(pubPath)))
