@@ -33,6 +33,9 @@ A release manifest is a single JSON document, written in **canonical form**:
 Paths and link targets are stored in Unicode NFC, so a name written as NFD on macOS and as NFC elsewhere is one entry.
 Verifiers normalise both sides to NFC before comparing, so manifests written by earlier versions still match.
 
+On POSIX hosts (Linux, macOS) a backslash is an ordinary file-name character and is preserved literally: a file named
+`a\b.txt` is stored as `a\b.txt`, not as `a/b.txt`. Windows hosts treat `\` as the separator and store it as `/`.
+
 Two entries with the same path after normalisation are never allowed. Creation also rejects two paths that differ only
 by case (for example `Lib.dll` and `lib.dll`), because they would collide on case-insensitive file systems such as
 Windows and macOS. `--allow-case-collisions` accepts them anyway; such a manifest cannot be fully verified on those hosts.

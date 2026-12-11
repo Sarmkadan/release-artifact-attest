@@ -61,6 +61,15 @@ public sealed class ArtifactScanner
         var entries = new List<FileEntry>();
         Walk(fullRoot, resolvedRoot, fullRoot, entries, ct);
 
+        var seenPaths = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in entries)
+        {
+            if (!seenPaths.Add(entry.Path))
+            {
+                throw new InvalidDataException($"Two files map to the same manifest path '{entry.Path}'");
+            }
+        }
+
         entries.Sort((a, b) => string.CompareOrdinal(a.Path, b.Path));
         return entries;
     }
@@ -107,9 +116,14 @@ public sealed class ArtifactScanner
 
     /// <summary>
     /// Converts a relative path to the form stored in manifests: <c>/</c> separators and Unicode NFC, so that a name
-    /// written as NFD on macOS and as NFC elsewhere produces the same entry.
+    /// written as NFD on macOS and as NFC elsewhere produces the same entry. On hosts whose separator is not
+    /// <c>\</c>, a backslash is an ordinary name character and is kept as is.
     /// </summary>
-    internal static string NormalizePath(string relative) => relative.Replace('\\', '/').Normalize(NormalizationForm.FormC);
+    internal static string NormalizePath(string relative)
+    {
+        var separated = System.IO.Path.DirectorySeparatorChar == '\\' ? relative.Replace('\\', '/') : relative;
+        return separated.Normalize(NormalizationForm.FormC);
+    }
 
     private void Walk(string fullRoot, string resolvedRoot, string directory, List<FileEntry> entries, CancellationToken ct)
     {

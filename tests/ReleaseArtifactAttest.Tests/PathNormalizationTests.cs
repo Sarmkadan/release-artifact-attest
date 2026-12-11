@@ -9,7 +9,21 @@ public class PathNormalizationTests
     public void NormalizePath_NfdName_ReturnsNfcWithForwardSlashes()
     {
         Assert.Equal(Nfc, ArtifactScanner.NormalizePath(Nfd));
-        Assert.Equal("sub/" + Nfc, ArtifactScanner.NormalizePath("sub\\" + Nfd));
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Equal("sub/" + Nfc, ArtifactScanner.NormalizePath("sub\\" + Nfd));
+        }
+    }
+
+    [Fact]
+    public void NormalizePath_BackslashOnPosix_IsKept()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Assert.Equal("a\\\\b", ArtifactScanner.NormalizePath("a\\\\b"));
     }
 
     [Fact]

@@ -16,6 +16,39 @@ public class ArtifactScannerTests
     }
 
     [Fact]
+    public void Scan_FileNameWithBackslash_KeepsBackslashInPath()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var dir = new TempDir();
+        dir.Write("a\\b.txt", "x");
+
+        var entry = Assert.Single(new ArtifactScanner().Scan(dir.Path));
+
+        Assert.Equal("a\\b.txt", entry.Path);
+    }
+
+    [Fact]
+    public void Scan_BackslashNameNextToDirectory_NoCollision()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var dir = new TempDir();
+        dir.Write("a\\b.txt", "flat");
+        dir.Write(Path.Combine("a", "b.txt"), "nested");
+
+        var files = new ArtifactScanner().Scan(dir.Path);
+
+        Assert.Equal(["a/b.txt", "a\\b.txt"], files.Select(f => f.Path));
+    }
+
+    [Fact]
     public void Scan_KnownContent_ComputesSha256AndSize()
     {
         using var dir = new TempDir();
