@@ -47,6 +47,8 @@ Exit codes: `0` success, `1` verification or comparison failed, `2` usage or inp
 The manifest itself is excluded from scanning when it lives inside the scanned directory; use
 `--exclude <name>` for other files that legitimately differ on the host. Excluded files are ignored on both the manifest and the disk side at verify time, so an excluded file listed in the manifest is not reported as removed or modified.
 
+A publish directory with no files left after exclusions is refused by `create` (exit `2`, no manifest written), so a wrong path or an over-broad `--exclude` cannot produce a signed empty release. `verify` likewise fails with `FAILED: manifest lists no files` (exit `1`) for a manifest that lists no files, even if the deployed directory is empty. Pass `--allow-empty` to `create` or `verify` to permit a zero-file manifest deliberately.
+
 ## What goes into the manifest
 
 - SHA-256 and size of every file under the publish directory;

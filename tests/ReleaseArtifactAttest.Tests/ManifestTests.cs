@@ -82,6 +82,39 @@ public class ManifestTests
     }
 
     [Fact]
+    public void Create_EmptyDirectory_ThrowsInvalidData()
+    {
+        using var dir = new TempDir();
+        var signer = KeyFiles.LoadSigner(KeyFiles.Generate(SignatureAlgorithms.Ed25519).PrivateKeyPem);
+
+        var ex = Assert.Throws<InvalidDataException>(() => Fixtures.Builder().Create(new CreateOptions { PublishDirectory = dir.Path }, signer));
+
+        Assert.Contains("--allow-empty", ex.Message);
+    }
+
+    [Fact]
+    public void Create_AllFilesExcluded_ThrowsInvalidData()
+    {
+        using var dir = new TempDir();
+        dir.Write("only.txt", "x");
+        var signer = KeyFiles.LoadSigner(KeyFiles.Generate(SignatureAlgorithms.Ed25519).PrivateKeyPem);
+
+        Assert.Throws<InvalidDataException>(() => Fixtures.Builder().Create(new CreateOptions { PublishDirectory = dir.Path, Exclude = ["only.txt"] }, signer));
+    }
+
+    [Fact]
+    public void Create_EmptyDirectoryWithAllowEmpty_ProducesZeroFileManifest()
+    {
+        using var dir = new TempDir();
+        var signer = KeyFiles.LoadSigner(KeyFiles.Generate(SignatureAlgorithms.Ed25519).PrivateKeyPem);
+
+        var manifest = Fixtures.Builder().Create(new CreateOptions { PublishDirectory = dir.Path, AllowEmpty = true }, signer);
+
+        Assert.Empty(manifest.Files);
+        Assert.NotNull(manifest.Signature);
+    }
+
+    [Fact]
     public void SaveLoad_RoundTrip_PreservesSignatureValidity()
     {
         using var dir = new TempDir();

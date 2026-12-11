@@ -31,6 +31,55 @@ public class CliTests
     }
 
     [Fact]
+    public void Create_EmptyDirectory_ExitsTwoAndWritesNoManifest()
+    {
+        using var dir = new TempDir();
+        var publish = dir.Sub("publish");
+        var key = Path.Combine(dir.Path, "k");
+        var manifest = Path.Combine(dir.Path, "release.manifest.json");
+        Assert.Equal(0, Run("keygen", "-o", key).Code);
+
+        var result = Run("create", publish, "--key", key + ".pem", "-o", manifest);
+
+        Assert.Equal(2, result.Code);
+        Assert.Contains("--allow-empty", result.Err);
+        Assert.False(File.Exists(manifest));
+    }
+
+    [Fact]
+    public void Verify_EmptyManifestEmptyDirectory_ExitsOne()
+    {
+        using var dir = new TempDir();
+        var publish = dir.Sub("publish");
+        var key = Path.Combine(dir.Path, "k");
+        var manifest = Path.Combine(dir.Path, "release.manifest.json");
+        Assert.Equal(0, Run("keygen", "-o", key).Code);
+        Assert.Equal(0, Run("create", publish, "--key", key + ".pem", "-o", manifest, "--allow-empty").Code);
+
+        var verify = Run("verify", publish, "--manifest", manifest, "--pub", key + ".pub");
+
+        Assert.Equal(1, verify.Code);
+        Assert.Contains("FAILED: manifest lists no files", verify.Out);
+        Assert.DoesNotContain("OK:", verify.Out);
+    }
+
+    [Fact]
+    public void Verify_EmptyManifestWithAllowEmpty_ExitsZero()
+    {
+        using var dir = new TempDir();
+        var publish = dir.Sub("publish");
+        var key = Path.Combine(dir.Path, "k");
+        var manifest = Path.Combine(dir.Path, "release.manifest.json");
+        Assert.Equal(0, Run("keygen", "-o", key).Code);
+        Assert.Equal(0, Run("create", publish, "--key", key + ".pem", "-o", manifest, "--allow-empty").Code);
+
+        var verify = Run("verify", publish, "--manifest", manifest, "--pub", key + ".pub", "--allow-empty");
+
+        Assert.Equal(0, verify.Code);
+        Assert.Contains("OK: deployment matches the signed manifest", verify.Out);
+    }
+
+    [Fact]
     public void Create_IgnoreUntracked_PassesOptionsWithOutputsExcluded()
     {
         using var dir = new TempDir();

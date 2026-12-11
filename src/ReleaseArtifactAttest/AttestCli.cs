@@ -207,6 +207,7 @@ public sealed class AttestCli
             Exclude = exclude,
             FollowSymlinks = args.Has("--follow-symlinks"),
             AllowCaseCollisions = args.Has("--allow-case-collisions"),
+            AllowEmpty = args.Has("--allow-empty"),
             GitOptions = gitOptions,
         }, signer, ct);
         (signer as IDisposable)?.Dispose();
@@ -232,6 +233,12 @@ public sealed class AttestCli
         var manifestPath = args.Require("--manifest");
         var manifest = ManifestSerializer.Load(manifestPath);
         var key = KeyFiles.LoadVerifier(File.ReadAllText(args.Require("--pub")));
+        if (manifest.Files.Count == 0 && !args.Has("--allow-empty"))
+        {
+            (key as IDisposable)?.Dispose();
+            _out.WriteLine("FAILED: manifest lists no files");
+            return Failed;
+        }
 
         var exclude = args.GetAll("--exclude").ToList();
         var manifestFull = Path.GetFullPath(manifestPath);
@@ -321,8 +328,8 @@ public sealed class AttestCli
     private static readonly Dictionary<string, HashSet<string>> s_allowedOptions = new(StringComparer.Ordinal)
     {
         ["keygen"] = new(StringComparer.Ordinal) { "--alg", "--output", "--force" },
-        ["create"] = new(StringComparer.Ordinal) { "--key", "--output", "--sbom", "--source", "--exclude", "--follow-symlinks", "--allow-case-collisions", "--ignore-untracked" },
-        ["verify"] = new(StringComparer.Ordinal) { "--manifest", "--pub", "--sbom", "--exclude", "--json", "--follow-symlinks" },
+        ["create"] = new(StringComparer.Ordinal) { "--key", "--output", "--sbom", "--source", "--exclude", "--follow-symlinks", "--allow-case-collisions", "--ignore-untracked", "--allow-empty" },
+        ["verify"] = new(StringComparer.Ordinal) { "--manifest", "--pub", "--sbom", "--exclude", "--json", "--follow-symlinks", "--allow-empty" },
         ["compare"] = new(StringComparer.Ordinal) { "--json" },
         ["--version"] = new(StringComparer.Ordinal),
     };
@@ -376,8 +383,8 @@ public sealed class AttestCli
         w.WriteLine("""
             usage:
               attest keygen [--alg ed25519|ecdsa-p256] [-o basename] [--force]
-              attest create <publish-dir> --key key.pem [-o release.manifest.json] [--sbom bom.json] [--source dir] [--exclude name] [--follow-symlinks] [--allow-case-collisions]
-              attest verify <deployed-dir> --manifest m.json --pub key.pub [--sbom bom.json] [--exclude name] [--follow-symlinks]
+              attest create <publish-dir> --key key.pem [-o release.manifest.json] [--sbom bom.json] [--source dir] [--exclude name] [--follow-symlinks] [--allow-case-collisions] [--allow-empty]
+              attest verify <deployed-dir> --manifest m.json --pub key.pub [--sbom bom.json] [--exclude name] [--follow-symlinks] [--allow-empty]
               attest compare <m1.json> <m2.json>
               attest --version
             exit codes: 0 ok, 1 failed, 2 usage/input error, 70 internal error

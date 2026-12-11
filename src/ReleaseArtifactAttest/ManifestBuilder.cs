@@ -28,6 +28,12 @@ public sealed record CreateOptions
     public bool AllowCaseCollisions { get; init; }
 
     /// <summary>
+    /// When true, a publish directory with no files left after exclusions produces a zero-file manifest. When false,
+    /// <see cref="ManifestBuilder.Create"/> throws <see cref="InvalidDataException"/> instead.
+    /// </summary>
+    public bool AllowEmpty { get; init; }
+
+    /// <summary>
     /// Controls which changes count towards the git dirty flag. Null uses the provider's defaults.
     /// </summary>
     public GitReadOptions? GitOptions { get; init; }
@@ -53,6 +59,12 @@ public sealed class ManifestBuilder
         ArgumentNullException.ThrowIfNull(signer);
 
         var files = new ArtifactScanner(options.Exclude, options.FollowSymlinks).Scan(options.PublishDirectory, ct);
+        if (files.Count == 0 && !options.AllowEmpty)
+        {
+            throw new InvalidDataException(
+                $"No files found in '{options.PublishDirectory}' (after exclusions); refusing to create an empty manifest. Pass --allow-empty to override.");
+        }
+
         EnsureNoPathCollisions(files, options.AllowCaseCollisions);
         var context = _contextReader.Read(options.PublishDirectory, options.SourceDirectory ?? Directory.GetCurrentDirectory(), files, options.GitOptions);
         var unsigned = new ReleaseManifest
