@@ -162,4 +162,71 @@ public class CliTests
     {
         Assert.Equal(2, Run(args).Code);
     }
+
+    [Fact]
+    public void Create_MisspelledOption_ExitsTwoWithSuggestion()
+    {
+        using var dir = new TempDir();
+        var publish = dir.Sub("publish");
+        Fixtures.PopulatePublish(dir, "publish");
+        var manifest = Path.Combine(dir.Path, "release.manifest.json");
+
+        var (code, _, err) = Run("create", publish, "--key", Path.Combine(dir.Path, "k.pem"), "--sorce", "x", "-o", manifest);
+
+        Assert.Equal(2, code);
+        Assert.Contains("Unknown option --sorce", err);
+        Assert.Contains("Did you mean --source?", err);
+        Assert.False(File.Exists(manifest));
+    }
+
+    [Fact]
+    public void Verify_UnknownOption_ExitsTwoWithoutSuggestion()
+    {
+        using var dir = new TempDir();
+
+        var (code, _, err) = Run("verify", dir.Path, "--frobnicate", "x");
+
+        Assert.Equal(2, code);
+        Assert.Contains("Unknown option --frobnicate for 'verify'", err);
+        Assert.DoesNotContain("Did you mean", err);
+    }
+
+    [Fact]
+    public void Keygen_OptionFromOtherCommand_ExitsTwo()
+    {
+        using var dir = new TempDir();
+        var key = Path.Combine(dir.Path, "k");
+
+        var (code, _, err) = Run("keygen", "-o", key, "--manifest", "m.json");
+
+        Assert.Equal(2, code);
+        Assert.Contains("Unknown option --manifest for 'keygen'", err);
+        Assert.Empty(Directory.GetFileSystemEntries(dir.Path));
+    }
+
+    [Fact]
+    public void Compare_UnknownOption_ExitsTwo()
+    {
+        var (code, _, err) = Run("compare", "a.json", "b.json", "--frobnicate", "x");
+
+        Assert.Equal(2, code);
+        Assert.Contains("Unknown option --frobnicate for 'compare'", err);
+    }
+
+    [Fact]
+    public void Verify_JsonFlag_IsStillAccepted()
+    {
+        using var dir = new TempDir();
+        var publish = dir.Sub("publish");
+        Fixtures.PopulatePublish(dir, "publish");
+        var key = Path.Combine(dir.Path, "k");
+        var manifest = Path.Combine(dir.Path, "release.manifest.json");
+        Assert.Equal(0, Run("keygen", "-o", key).Code);
+        Assert.Equal(0, Run("create", publish, "--key", key + ".pem", "-o", manifest).Code);
+
+        var verify = Run("verify", publish, "--manifest", manifest, "--pub", key + ".pub", "--json");
+
+        Assert.Equal(0, verify.Code);
+        Assert.Contains("signature: Valid", verify.Out);
+    }
 }

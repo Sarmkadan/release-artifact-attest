@@ -39,6 +39,16 @@ public sealed class AttestCli
         try
         {
             var parsed = ParsedArgs.Parse(args.Skip(1));
+            if (s_allowedOptions.TryGetValue(args[0], out var allowed))
+            {
+                var unknown = parsed.OptionNames.Order(StringComparer.Ordinal).FirstOrDefault(name => !allowed.Contains(name));
+                if (unknown is not null)
+                {
+                    var suggestion = Suggest(unknown, allowed);
+                    throw new ArgumentException($"Unknown option {unknown} for '{args[0]}'." + (suggestion is null ? string.Empty : $" Did you mean {suggestion}?"));
+                }
+            }
+
             return args[0] switch
             {
                 "keygen" => Keygen(parsed),
@@ -271,6 +281,63 @@ public sealed class AttestCli
         }
 
         return args.Positional[0];
+    }
+
+    /// <summary>
+    /// Options each command reads. An option a command reads must be listed here as well as in its handler;
+    /// any option not listed is rejected as unknown.
+    /// </summary>
+    private static readonly Dictionary<string, HashSet<string>> s_allowedOptions = new(StringComparer.Ordinal)
+    {
+        ["keygen"] = new(StringComparer.Ordinal) { "--alg", "--output", "--force" },
+        ["create"] = new(StringComparer.Ordinal) { "--key", "--output", "--sbom", "--source", "--exclude", "--follow-symlinks", "--allow-case-collisions" },
+        ["verify"] = new(StringComparer.Ordinal) { "--manifest", "--pub", "--sbom", "--exclude", "--json", "--follow-symlinks" },
+        ["compare"] = new(StringComparer.Ordinal) { "--json" },
+        ["--version"] = new(StringComparer.Ordinal),
+    };
+
+    /// <summary>
+    /// Returns the candidate closest to <paramref name="name"/> within edit distance 2, or <c>null</c> when none is that close.
+    /// </summary>
+    private static string? Suggest(string name, IEnumerable<string> candidates)
+    {
+        string? best = null;
+        var bestDistance = 3;
+        foreach (var candidate in candidates.Order(StringComparer.Ordinal))
+        {
+            var distance = EditDistance(name, candidate);
+            if (distance < bestDistance)
+            {
+                best = candidate;
+                bestDistance = distance;
+            }
+        }
+
+        return best;
+    }
+
+    private static int EditDistance(string a, string b)
+    {
+        var prev = new int[b.Length + 1];
+        var curr = new int[b.Length + 1];
+        for (var j = 0; j <= b.Length; j++)
+        {
+            prev[j] = j;
+        }
+
+        for (var i = 1; i <= a.Length; i++)
+        {
+            curr[0] = i;
+            for (var j = 1; j <= b.Length; j++)
+            {
+                var cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                curr[j] = Math.Min(Math.Min(curr[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+            }
+
+            (prev, curr) = (curr, prev);
+        }
+
+        return prev[b.Length];
     }
 
     private static void PrintUsage(TextWriter w)

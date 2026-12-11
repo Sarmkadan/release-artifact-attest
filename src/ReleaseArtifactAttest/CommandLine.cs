@@ -98,5 +98,7 @@ public sealed class ParsedArgs
 
     public bool Has(string name) => _options.ContainsKey(name);
 
+    public IReadOnlyCollection<string> OptionNames => _options.Keys;
+
     public string Require(string name) => Get(name) ?? throw new ArgumentException($"Missing required option {name}.");
 }
