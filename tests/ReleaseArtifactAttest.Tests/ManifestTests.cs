@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json.Nodes;
 
 namespace ReleaseArtifactAttest.Tests;
@@ -137,6 +138,55 @@ public class ManifestTests
         using var dir = new TempDir();
         var sbom = dir.Write("spdx.json", """{"spdxVersion":"SPDX-2.3"}""");
         Assert.Throws<InvalidDataException>(() => ManifestBuilder.ReadSbom(sbom));
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("\"CycloneDX\"")]
+    [InlineData("""{"bomFormat":1}""")]
+    [InlineData("""{"bomFormat":"CycloneDX","specVersion":1.6}""")]
+    [InlineData("""{"bomFormat":null}""")]
+    [InlineData("")]
+    [InlineData("{ not json")]
+    public void ReadSbom_MalformedShape_ThrowsInvalidData(string contents)
+    {
+        using var dir = new TempDir();
+        var sbom = dir.Write("bom.json", contents);
+
+        Assert.Throws<InvalidDataException>(() => ManifestBuilder.ReadSbom(sbom));
+    }
+
+    [Fact]
+    public void ReadSbom_Utf8Bom_IsAcceptedAndDigestCoversBom()
+    {
+        using var dir = new TempDir();
+        var path = Path.Combine(dir.Path, "bom.json");
+        var json = Encoding.UTF8.GetBytes("""{"bomFormat":"CycloneDX","specVersion":"1.6"}""");
+        File.WriteAllBytes(path, [0xEF, 0xBB, 0xBF, .. json]);
+
+        var sbom = ManifestBuilder.ReadSbom(path);
+
+        Assert.Equal("1.6", sbom.SpecVersion);
+        Assert.Equal(ArtifactScanner.HashFile(path), sbom.Sha256);
+    }
+
+    [Fact]
+    public void ReadSbom_NoSpecVersion_ReturnsNullSpecVersion()
+    {
+        using var dir = new TempDir();
+        var sbom = dir.Write("bom.json", """{"bomFormat":"CycloneDX"}""");
+
+        var reference = ManifestBuilder.ReadSbom(sbom);
+
+        Assert.Null(reference.SpecVersion);
+    }
+
+    [Fact]
+    public void ReadSbom_MissingFile_ThrowsFileNotFound()
+    {
+        using var dir = new TempDir();
+
+        Assert.Throws<FileNotFoundException>(() => ManifestBuilder.ReadSbom(Path.Combine(dir.Path, "missing.json")));
     }
 
     private static ReleaseManifest EmptyManifest() => new()

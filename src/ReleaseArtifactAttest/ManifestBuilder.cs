@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace ReleaseArtifactAttest;
@@ -77,24 +78,50 @@ public sealed class ManifestBuilder
             throw new FileNotFoundException($"SBOM file not found: {path}", path);
         }
 
+        // One read: the digest and the validated content are the same bytes.
+        var bytes = File.ReadAllBytes(path);
+        var sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes));
+
+        ReadOnlyMemory<byte> json = bytes;
+        ReadOnlySpan<byte> utf8Bom = [0xEF, 0xBB, 0xBF];
+        if (bytes.AsSpan().StartsWith(utf8Bom))
+        {
+            json = json[utf8Bom.Length..];
+        }
+
         string? specVersion;
         try
         {
-            using var stream = File.OpenRead(path);
-            using var doc = JsonDocument.Parse(stream);
-            if (!doc.RootElement.TryGetProperty("bomFormat", out var format) || format.GetString() != "CycloneDX")
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("bomFormat", out var format)
+                || format.ValueKind != JsonValueKind.String
+                || format.GetString() != "CycloneDX")
             {
                 throw new InvalidDataException($"{path} is not a CycloneDX JSON SBOM (missing bomFormat: CycloneDX).");
             }
 
-            specVersion = doc.RootElement.TryGetProperty("specVersion", out var sv) ? sv.GetString() : null;
+            if (root.TryGetProperty("specVersion", out var sv))
+            {
+                if (sv.ValueKind != JsonValueKind.String)
+                {
+                    throw new InvalidDataException($"{path} has a specVersion that is not a string.");
+                }
+
+                specVersion = sv.GetString();
+            }
+            else
+            {
+                specVersion = null;
+            }
         }
         catch (JsonException ex)
         {
             throw new InvalidDataException($"{path} is not valid JSON: {ex.Message}", ex);
         }
 
-        return new SbomReference("CycloneDX", specVersion, Path.GetFileName(path), ArtifactScanner.HashFile(path));
+        return new SbomReference("CycloneDX", specVersion, Path.GetFileName(path), sha256);
     }
 
     /// <summary>
