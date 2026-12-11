@@ -204,6 +204,26 @@ public class CliTests
     }
 
     [Fact]
+    public void Create_CorruptedKeyBase64_ExitsTwoWithError()
+    {
+        using var dir = new TempDir();
+        var publish = dir.Sub("publish");
+        Fixtures.PopulatePublish(dir, "publish");
+        var key = Path.Combine(dir.Path, "k");
+        var manifest = Path.Combine(dir.Path, "release.manifest.json");
+        Assert.Equal(0, Run("keygen", "-o", key).Code);
+        var lines = File.ReadAllLines(key + ".pem");
+        lines[1] = "!" + lines[1];
+        File.WriteAllLines(key + ".pem", lines);
+
+        var (code, _, err) = Run("create", publish, "--key", key + ".pem", "-o", manifest);
+
+        Assert.Equal(2, code);
+        Assert.StartsWith("error:", err);
+        Assert.False(File.Exists(manifest));
+    }
+
+    [Fact]
     public void Verify_UnknownOption_ExitsTwoWithoutSuggestion()
     {
         using var dir = new TempDir();

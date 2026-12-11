@@ -21,6 +21,7 @@ public static class KeyFiles
 {
     private const string Ed25519Oid = "1.3.101.112";
     private const string EcPublicKeyOid = "1.2.840.10045.2.1";
+    private const string InvalidStructureMessage = "Key file is not a valid PKCS#8/SubjectPublicKeyInfo structure";
 
     public static KeyPairPem Generate(string algorithm)
     {
@@ -56,57 +57,125 @@ public static class KeyFiles
     public static ISigner LoadSigner(string pem)
     {
         var der = ReadPem(pem, "PRIVATE KEY");
-        var info = PrivateKeyInfo.GetInstance(der);
-        var oid = info.PrivateKeyAlgorithm.Algorithm.Id;
-        if (oid == Ed25519Oid)
+        try
         {
-            return new Ed25519Signer((Ed25519PrivateKeyParameters)PrivateKeyFactory.CreateKey(info));
-        }
+            var info = PrivateKeyInfo.GetInstance(der);
+            var oid = info.PrivateKeyAlgorithm.Algorithm.Id;
+            if (oid == Ed25519Oid)
+            {
+                return new Ed25519Signer((Ed25519PrivateKeyParameters)PrivateKeyFactory.CreateKey(info));
+            }
 
-        if (oid == EcPublicKeyOid)
+            if (oid == EcPublicKeyOid)
+            {
+                var ecdsa = ECDsa.Create();
+                try
+                {
+                    ecdsa.ImportPkcs8PrivateKey(der, out _);
+                    return new EcdsaP256Signer(ecdsa);
+                }
+                catch
+                {
+                    ecdsa.Dispose();
+                    throw;
+                }
+            }
+
+            throw new CryptographicException($"Unsupported private key algorithm OID {oid}.");
+        }
+        catch (Exception ex) when (ex is not CryptographicException)
         {
-            var ecdsa = ECDsa.Create();
-            ecdsa.ImportPkcs8PrivateKey(der, out _);
-            return new EcdsaP256Signer(ecdsa);
+            throw new CryptographicException(InvalidStructureMessage, ex);
         }
-
-        throw new CryptographicException($"Unsupported private key algorithm OID {oid}.");
     }
 
     public static ISignatureVerifier LoadVerifier(string pem)
     {
         var der = ReadPem(pem, "PUBLIC KEY");
-        var info = SubjectPublicKeyInfo.GetInstance(der);
-        var oid = info.Algorithm.Algorithm.Id;
-        if (oid == Ed25519Oid)
+        try
         {
-            return new Ed25519Verifier((Ed25519PublicKeyParameters)PublicKeyFactory.CreateKey(info));
-        }
+            var info = SubjectPublicKeyInfo.GetInstance(der);
+            var oid = info.Algorithm.Algorithm.Id;
+            if (oid == Ed25519Oid)
+            {
+                return new Ed25519Verifier((Ed25519PublicKeyParameters)PublicKeyFactory.CreateKey(info));
+            }
 
-        if (oid == EcPublicKeyOid)
+            if (oid == EcPublicKeyOid)
+            {
+                var ecdsa = ECDsa.Create();
+                try
+                {
+                    ecdsa.ImportSubjectPublicKeyInfo(der, out _);
+                    return new EcdsaP256Verifier(ecdsa);
+                }
+                catch
+                {
+                    ecdsa.Dispose();
+                    throw;
+                }
+            }
+
+            throw new CryptographicException($"Unsupported public key algorithm OID {oid}.");
+        }
+        catch (Exception ex) when (ex is not CryptographicException)
         {
-            var ecdsa = ECDsa.Create();
-            ecdsa.ImportSubjectPublicKeyInfo(der, out _);
-            return new EcdsaP256Verifier(ecdsa);
+            throw new CryptographicException(InvalidStructureMessage, ex);
         }
-
-        throw new CryptographicException($"Unsupported public key algorithm OID {oid}.");
     }
 
     private static byte[] ReadPem(string pem, string expectedLabel)
     {
         ArgumentNullException.ThrowIfNull(pem);
-        if (!PemEncoding.TryFind(pem, out var fields))
+        var found = new List<string>();
+        var rest = pem.AsSpan();
+        while (PemEncoding.TryFind(rest, out var fields))
+        {
+            var label = rest[fields.Label].ToString();
+            if (label == expectedLabel)
+            {
+                return DecodeBase64(rest[fields.Base64Data].ToString());
+            }
+
+            found.Add(label);
+            rest = rest[fields.Location.End..];
+        }
+
+        if (found.Count == 0)
         {
             throw new CryptographicException($"No PEM block found; expected '{expectedLabel}'.");
         }
 
-        var label = pem[fields.Label];
-        if (label != expectedLabel)
+        var labels = string.Join(", ", found.Select(label => $"'{label}'"));
+        var hint = expectedLabel == "PRIVATE KEY" ? UnsupportedPrivateKeyHint(found) : null;
+        throw new CryptographicException($"Expected PEM label '{expectedLabel}' but found {labels}.{hint}");
+    }
+
+    private static string? UnsupportedPrivateKeyHint(IEnumerable<string> labels)
+    {
+        foreach (var label in labels)
         {
-            throw new CryptographicException($"Expected PEM label '{expectedLabel}' but found '{label}'.");
+            switch (label)
+            {
+                case "EC PRIVATE KEY" or "ENCRYPTED PRIVATE KEY":
+                    return " Convert with: openssl pkcs8 -topk8 -nocrypt -in key.pem";
+                case "OPENSSH PRIVATE KEY":
+                    return " OpenSSH private keys are not supported; create a PKCS#8 key with 'attest keygen'.";
+            }
         }
 
-        return Convert.FromBase64String(pem[fields.Base64Data]);
+        return null;
+    }
+
+    private static byte[] DecodeBase64(string body)
+    {
+        try
+        {
+            return Convert.FromBase64String(body);
+        }
+        catch (FormatException ex)
+        {
+            throw new CryptographicException("PEM body is not valid base64", ex);
+        }
     }
 }
