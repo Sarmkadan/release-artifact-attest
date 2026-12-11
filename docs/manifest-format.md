@@ -5,7 +5,33 @@ A release manifest is a single JSON document, written in **canonical form**:
 - object keys sorted by ordinal (UTF-16 code unit) order, at every level;
 - no insignificant whitespace;
 - properties whose value is `null` are omitted;
-- UTF-8 without BOM; non-ASCII characters are written literally, not escaped.
+- UTF-8 without BOM.
+
+### Canonical JSON rules
+
+These rules are part of the signed payload. Any change to them bumps `formatVersion`.
+
+Strings:
+
+- `"` is written `\"`, `\` is written `\\`;
+- U+0008, U+0009, U+000A, U+000C and U+000D are written `\b`, `\t`, `\n`, `\f` and `\r`;
+- every other U+0000 to U+001F, U+007F, U+2028 and U+2029 is written `\uXXXX` with uppercase hex digits;
+- `/` is not escaped;
+- other characters in the Basic Multilingual Plane (for example `é`, `中`, `～`) are written literally;
+- characters outside the BMP (for example emoji) are written as an escaped UTF-16 surrogate pair, `\uD83D\uDE80`,
+  again with uppercase hex digits;
+- a string containing an unpaired UTF-16 surrogate is rejected with an error; it is never written with a replacement
+  character.
+
+Object keys are sorted by UTF-16 code unit (`StringComparer.Ordinal`), so `B` sorts before `a`, and `é` before `中`.
+Keys that differ only by case are distinct keys.
+
+Numbers are written as their decimal digits without loss; sizes above 2^53 round-trip exactly.
+
+Timestamps (`createdAt`) are written with the invariant culture, independent of the current culture:
+`yyyy-MM-ddTHH:mm:ss`, then `.` and up to seven fractional digits with trailing zeros removed when present, then the
+offset as `+hh:mm` or `-hh:mm`. A UTC time is written with the offset `+00:00`, not `Z`; for example
+`2026-12-01T10:00:00.123+00:00`. The producer truncates `createdAt` to whole seconds, so the fraction is normally absent.
 
 ## Top level
 
