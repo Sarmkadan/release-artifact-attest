@@ -54,6 +54,8 @@ offset as `+hh:mm` or `-hh:mm`. A UTC time is written with the offset `+00:00`, 
 | `Size`       | number | Size in bytes. Absent for symlinks, unless the manifest was created with follow-symlinks. |
 | `linkTarget` | string | Present only for symbolic links: the target exactly as stored in the link, `/` separators, normally relative to the link's directory. |
 
+Empty directories are not entries: a release that contains only empty directories produces an empty `files` array.
+
 ### Paths
 
 Paths and link targets are stored in Unicode NFC, so a name written as NFD on macOS and as NFC elsewhere is one entry.

@@ -234,4 +234,154 @@ public class ArtifactScannerTests
 
         Assert.Equal(Path.Combine("..", "secret.txt"), entry.LinkTarget);
     }
+
+    [Fact]
+    public void Scan_DotFile_IsIncluded()
+    {
+        using var dir = new TempDir();
+        dir.Write(".env", "SECRET=1");
+
+        var entry = Assert.Single(new ArtifactScanner().Scan(dir.Path));
+
+        Assert.Equal(".env", entry.Path);
+        Assert.Equal(8, entry.Size);
+    }
+
+    [Fact]
+    public void Scan_HiddenAttributeFile_IsIncluded()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var dir = new TempDir();
+        var path = dir.Write("hidden.dll", "x");
+        File.SetAttributes(path, FileAttributes.Hidden | FileAttributes.System);
+
+        var entry = Assert.Single(new ArtifactScanner().Scan(dir.Path));
+
+        Assert.Equal("hidden.dll", entry.Path);
+        Assert.Equal(1, entry.Size);
+    }
+
+    [Fact]
+    public void Scan_ZeroByteFile_HasEmptyDigestAndZeroSize()
+    {
+        using var dir = new TempDir();
+        dir.Write("empty.bin", "");
+
+        var entry = Assert.Single(new ArtifactScanner().Scan(dir.Path));
+
+        Assert.Equal("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", entry.Sha256);
+        Assert.Equal(0, entry.Size);
+    }
+
+    [Fact]
+    public void Scan_FileNamesWithSpacesAndUnicode_AreListedVerbatim()
+    {
+        using var dir = new TempDir();
+        var names = new[]
+        {
+            "my file.txt",
+            "crème brûlée.json",
+            Path.Combine("日本語", "テスト.txt"),
+            "\U0001F389 party.txt",
+        };
+        foreach (var name in names)
+        {
+            dir.Write(name, "x");
+        }
+
+        var files = new ArtifactScanner().Scan(dir.Path);
+
+        Assert.Equal(
+            [
+                "crème brûlée.json",
+                "my file.txt",
+                "日本語/テスト.txt",
+                "\U0001F389 party.txt",
+            ],
+            files.Select(f => f.Path));
+    }
+
+    [Fact]
+    public void Scan_DeeplyNestedDirectories_ReturnsForwardSlashPath()
+    {
+        using var dir = new TempDir();
+        var levels = Enumerable.Repeat("d", 30).ToArray();
+        dir.Write(Path.Combine([.. levels, "deep.txt"]), "deep");
+
+        var entry = Assert.Single(new ArtifactScanner().Scan(dir.Path));
+
+        Assert.Equal(string.Join('/', levels) + "/deep.txt", entry.Path);
+    }
+
+    [Fact]
+    public void Scan_EmptySubdirectoriesOnly_ReturnsEmptyList()
+    {
+        using var dir = new TempDir();
+        Directory.CreateDirectory(Path.Combine(dir.Path, "a", "b"));
+        Directory.CreateDirectory(Path.Combine(dir.Path, "c"));
+
+        Assert.Empty(new ArtifactScanner().Scan(dir.Path));
+    }
+
+    [Fact]
+    public void Scan_ExcludedNameMatchesAtAnyDepth()
+    {
+        using var dir = new TempDir();
+        dir.Write("appsettings.json", "{}");
+        dir.Write(Path.Combine("a", "b", "appsettings.json"), "{}");
+        dir.Write("keep.json", "{}");
+
+        var files = new ArtifactScanner(["appsettings.json"]).Scan(dir.Path);
+
+        Assert.Equal(["keep.json"], files.Select(f => f.Path));
+    }
+
+    [Fact]
+    public void Scan_RootGivenWithTrailingSeparatorAndRelativeSegments_SameResult()
+    {
+        using var dir = new TempDir();
+        dir.Write("a.txt", "a");
+        dir.Write(Path.Combine("sub", "b.txt"), "b");
+        var name = Path.GetFileName(dir.Path);
+        var expected = new ArtifactScanner().Scan(dir.Path).Select(f => (f.Path, f.Sha256, f.Size)).ToArray();
+
+        var trailing = dir.Path + Path.DirectorySeparatorChar;
+        var relativeSegments = Path.Combine(dir.Path, "..", name);
+
+        Assert.Equal(expected, new ArtifactScanner().Scan(trailing).Select(f => (f.Path, f.Sha256, f.Size)));
+        Assert.Equal(expected, new ArtifactScanner().Scan(relativeSegments).Select(f => (f.Path, f.Sha256, f.Size)));
+    }
+
+    [Fact]
+    [Trait("Category", "Perf")]
+    public void Scan_LargeFile_StreamsWithoutLoadingIntoMemory()
+    {
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        using var dir = new TempDir();
+        const long size = 64L * 1024 * 1024;
+        var path = Path.Combine(dir.Path, "big.bin");
+        using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
+        {
+            stream.SetLength(size);
+        }
+
+        var zeros = new byte[1024 * 1024];
+        using var expectedHash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        for (var i = 0; i < 64; i++)
+        {
+            expectedHash.AppendData(zeros);
+        }
+        var expected = Convert.ToHexStringLower(expectedHash.GetHashAndReset());
+
+        var entry = Assert.Single(new ArtifactScanner().Scan(dir.Path));
+
+        Assert.Equal(expected, entry.Sha256);
+        Assert.Equal(size, entry.Size);
+        Assert.Equal("3b6a07d0d404fab4e23b6d34bc6696a6a312dd92821332385e5af7c01c421351", expected);
+        Assert.True(timer.Elapsed < TimeSpan.FromSeconds(5), $"Took {timer.Elapsed}.");
+    }
 }
