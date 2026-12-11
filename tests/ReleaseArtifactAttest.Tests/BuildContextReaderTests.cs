@@ -54,6 +54,52 @@ public class BuildContextReaderTests
         Assert.Equal((null, null), BuildContextReader.ReadDepsTarget(dir.Path));
     }
 
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("\"x\"")]
+    [InlineData("""{"runtimeTarget":"x"}""")]
+    [InlineData("""{"runtimeTarget":{"name":5}}""")]
+    [InlineData("""{"runtimeTarget":{"name":""}}""")]
+    [InlineData("""{"runtimeTarget":null}""")]
+    public void ReadDepsTarget_UnexpectedShape_ReturnsNulls(string contents)
+    {
+        using var dir = new TempDir();
+        dir.Write("app.deps.json", contents);
+
+        Assert.Equal((null, null), BuildContextReader.ReadDepsTarget(dir.Path));
+    }
+
+    [Fact]
+    public void ReadDepsTarget_TrailingSlash_HasNullRid()
+    {
+        using var dir = new TempDir();
+        dir.Write("app.deps.json", """{"runtimeTarget":{"name":".NETCoreApp,Version=v10.0/"}}""");
+
+        Assert.Equal((".NETCoreApp,Version=v10.0", null), BuildContextReader.ReadDepsTarget(dir.Path));
+    }
+
+    [Fact]
+    public void ReadDepsTarget_PrefersDepsWithMatchingRuntimeConfig()
+    {
+        using var dir = new TempDir();
+        dir.Write("Aaa.Plugin.deps.json", """{"runtimeTarget":{"name":".NETStandard,Version=v2.0"}}""");
+        dir.Write("MyApp.deps.json", """{"runtimeTarget":{"name":".NETCoreApp,Version=v10.0/win-x64"}}""");
+        dir.Write("MyApp.runtimeconfig.json", "{}");
+
+        var (tfm, rid) = BuildContextReader.ReadDepsTarget(dir.Path);
+
+        Assert.Equal(".NETCoreApp,Version=v10.0", tfm);
+        Assert.Equal("win-x64", rid);
+    }
+
+    [Fact]
+    public void ReadDepsTarget_NoDepsFile_ReturnsNulls()
+    {
+        using var dir = new TempDir();
+
+        Assert.Equal((null, null), BuildContextReader.ReadDepsTarget(dir.Path));
+    }
+
     [Fact]
     public void IsDeterministicAssembly_RealDeterministicBuild_ReturnsTrue()
     {

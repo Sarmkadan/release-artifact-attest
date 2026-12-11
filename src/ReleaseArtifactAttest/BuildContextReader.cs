@@ -85,17 +85,34 @@ public sealed class BuildContextReader
 
     internal static (string? Tfm, string? Rid) ReadDepsTarget(string publishDirectory)
     {
-        var deps = Directory.EnumerateFiles(publishDirectory, "*.deps.json", SearchOption.TopDirectoryOnly)
-            .OrderBy(x => x, StringComparer.Ordinal).FirstOrDefault();
-        if (deps is null)
+        var candidates = Directory.EnumerateFiles(publishDirectory, "*.deps.json", SearchOption.TopDirectoryOnly)
+            .OrderBy(x => x, StringComparer.Ordinal).ToList();
+        if (candidates.Count == 0)
         {
             return (null, null);
         }
 
+        // The entry application is the one with a runtimeconfig.json next to its deps.json; plugins don't have one.
+        var entryCandidates = candidates
+            .Where(d => File.Exists(Path.Combine(publishDirectory, Path.GetFileName(d)[..^".deps.json".Length] + ".runtimeconfig.json")))
+            .ToList();
+        var deps = entryCandidates.Count == 1 ? entryCandidates[0] : candidates[0];
+
         try
         {
-            using var doc = JsonDocument.Parse(File.ReadAllText(deps));
-            if (!doc.RootElement.TryGetProperty("runtimeTarget", out var target) || !target.TryGetProperty("name", out var nameEl))
+            var bytes = File.ReadAllBytes(deps);
+            ReadOnlyMemory<byte> json = bytes;
+            if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+            {
+                json = bytes.AsMemory(3);
+            }
+
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object
+                || !doc.RootElement.TryGetProperty("runtimeTarget", out var target)
+                || target.ValueKind != JsonValueKind.Object
+                || !target.TryGetProperty("name", out var nameEl)
+                || nameEl.ValueKind != JsonValueKind.String)
             {
                 return (null, null);
             }
@@ -107,7 +124,9 @@ public sealed class BuildContextReader
             }
 
             var slash = name.IndexOf('/', StringComparison.Ordinal);
-            return slash < 0 ? (name, null) : (name[..slash], name[(slash + 1)..]);
+            var tfm = slash < 0 ? name : name[..slash];
+            var rid = slash < 0 ? null : name[(slash + 1)..];
+            return (string.IsNullOrEmpty(tfm) ? null : tfm, string.IsNullOrEmpty(rid) ? null : rid);
         }
         catch (JsonException)
         {
