@@ -133,6 +133,13 @@ public sealed class Verifier
             return SignatureStatus.Invalid;
         }
 
+        // Convert.FromBase64String ignores the unused low bits of the final character and skips whitespace, so
+        // several texts would decode to one signature. Accept only the canonical encoding of the decoded bytes.
+        if (!string.Equals(Convert.ToBase64String(raw), sig.Value, StringComparison.Ordinal))
+        {
+            return SignatureStatus.Invalid;
+        }
+
         return _key.Verify(ManifestSerializer.GetSigningPayload(manifest), raw) ? SignatureStatus.Valid : SignatureStatus.Invalid;
     }
 
