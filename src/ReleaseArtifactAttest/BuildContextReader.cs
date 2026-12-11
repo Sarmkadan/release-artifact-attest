@@ -18,9 +18,9 @@ public sealed class BuildContextReader
         _sdkVersionProbe = sdkVersionProbe ?? (() => Environment.GetEnvironmentVariable("ATTEST_SDK_VERSION"));
     }
 
-    public BuildContext Read(string publishDirectory, string sourceDirectory, IReadOnlyList<FileEntry> files)
+    public BuildContext Read(string publishDirectory, string sourceDirectory, IReadOnlyList<FileEntry> files, GitReadOptions? gitOptions = null)
     {
-        var git = _git.Read(sourceDirectory);
+        var git = _git.Read(sourceDirectory, gitOptions ?? new GitReadOptions());
         var (tfm, rid) = ReadDepsTarget(publishDirectory);
         var sdk = _sdkVersionProbe() ?? ReadRuntimeVersion(publishDirectory);
 

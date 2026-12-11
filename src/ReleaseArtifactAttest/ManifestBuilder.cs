@@ -26,6 +26,11 @@ public sealed record CreateOptions
     /// case-insensitive file system, where the two files cannot exist side by side.
     /// </summary>
     public bool AllowCaseCollisions { get; init; }
+
+    /// <summary>
+    /// Controls which changes count towards the git dirty flag. Null uses the provider's defaults.
+    /// </summary>
+    public GitReadOptions? GitOptions { get; init; }
 }
 
 /// <summary>
@@ -49,7 +54,7 @@ public sealed class ManifestBuilder
 
         var files = new ArtifactScanner(options.Exclude, options.FollowSymlinks).Scan(options.PublishDirectory, ct);
         EnsureNoPathCollisions(files, options.AllowCaseCollisions);
-        var context = _contextReader.Read(options.PublishDirectory, options.SourceDirectory ?? Directory.GetCurrentDirectory(), files);
+        var context = _contextReader.Read(options.PublishDirectory, options.SourceDirectory ?? Directory.GetCurrentDirectory(), files, options.GitOptions);
         var unsigned = new ReleaseManifest
         {
             CreatedAt = TruncateToSeconds(_time.GetUtcNow()),

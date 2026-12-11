@@ -30,6 +30,45 @@ public class CliTests
     }
 
     [Fact]
+    public void Create_IgnoreUntracked_PassesOptionsWithOutputsExcluded()
+    {
+        using var dir = new TempDir();
+        var publish = dir.Sub("publish");
+        Fixtures.PopulatePublish(dir, "publish");
+        var key = Path.Combine(dir.Path, "k");
+        var manifest = Path.Combine(dir.Path, "release.manifest.json");
+        var git = new FakeGitProvider(Fixtures.Git);
+        var cli = new AttestCli(new StringWriter(), new StringWriter(), git, new FixedTimeProvider(DateTimeOffset.UnixEpoch), () => "10.0.100");
+        Assert.Equal(0, cli.Run(["keygen", "-o", key]));
+
+        var code = cli.Run(["create", publish, "--key", key + ".pem", "-o", manifest, "--ignore-untracked"]);
+
+        Assert.Equal(0, code);
+        Assert.NotNull(git.LastOptions);
+        Assert.True(git.LastOptions.IgnoreUntracked);
+        Assert.Equal([Path.GetFullPath(publish), Path.GetFullPath(manifest)], git.LastOptions.ExcludePaths);
+    }
+
+    [Fact]
+    public void Create_WithoutIgnoreUntracked_KeepsDefaultGitOptions()
+    {
+        using var dir = new TempDir();
+        var publish = dir.Sub("publish");
+        Fixtures.PopulatePublish(dir, "publish");
+        var key = Path.Combine(dir.Path, "k");
+        var manifest = Path.Combine(dir.Path, "release.manifest.json");
+        var git = new FakeGitProvider(Fixtures.Git);
+        var cli = new AttestCli(new StringWriter(), new StringWriter(), git, new FixedTimeProvider(DateTimeOffset.UnixEpoch), () => "10.0.100");
+        Assert.Equal(0, cli.Run(["keygen", "-o", key]));
+
+        Assert.Equal(0, cli.Run(["create", publish, "--key", key + ".pem", "-o", manifest]));
+
+        Assert.NotNull(git.LastOptions);
+        Assert.False(git.LastOptions.IgnoreUntracked);
+        Assert.Null(git.LastOptions.ExcludePaths);
+    }
+
+    [Fact]
     public void Verify_ModifiedDeployment_ExitsOneAndListsChanges()
     {
         using var dir = new TempDir();

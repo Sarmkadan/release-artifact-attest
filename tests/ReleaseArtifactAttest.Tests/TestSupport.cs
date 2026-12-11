@@ -55,10 +55,18 @@ internal sealed class FakeGitProvider(GitInfo info) : IGitProvider
 {
     public int Calls { get; private set; }
 
+    public GitReadOptions? LastOptions { get; private set; }
+
     public GitInfo Read(string workingDirectory)
     {
         Calls++;
         return info;
+    }
+
+    public GitInfo Read(string workingDirectory, GitReadOptions options)
+    {
+        LastOptions = options;
+        return Read(workingDirectory);
     }
 }
 

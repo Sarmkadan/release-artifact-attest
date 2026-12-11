@@ -177,6 +177,11 @@ public sealed class AttestCli
             exclude.Add(ArtifactScanner.NormalizePath(Path.GetRelativePath(dirFull, outputFull)));
         }
 
+        // The publish directory and the manifest are build outputs, so their own changes never make the source tree dirty.
+        GitReadOptions? gitOptions = args.Has("--ignore-untracked")
+            ? new GitReadOptions(IgnoreUntracked: true, ExcludePaths: [Path.GetFullPath(dir), outputFull])
+            : null;
+
         var builder = new ManifestBuilder(new BuildContextReader(_git, _sdkProbe), _time);
         var manifest = builder.Create(new CreateOptions
         {
@@ -186,6 +191,7 @@ public sealed class AttestCli
             Exclude = exclude,
             FollowSymlinks = args.Has("--follow-symlinks"),
             AllowCaseCollisions = args.Has("--allow-case-collisions"),
+            GitOptions = gitOptions,
         }, signer, ct);
         (signer as IDisposable)?.Dispose();
 
@@ -299,7 +305,7 @@ public sealed class AttestCli
     private static readonly Dictionary<string, HashSet<string>> s_allowedOptions = new(StringComparer.Ordinal)
     {
         ["keygen"] = new(StringComparer.Ordinal) { "--alg", "--output", "--force" },
-        ["create"] = new(StringComparer.Ordinal) { "--key", "--output", "--sbom", "--source", "--exclude", "--follow-symlinks", "--allow-case-collisions" },
+        ["create"] = new(StringComparer.Ordinal) { "--key", "--output", "--sbom", "--source", "--exclude", "--follow-symlinks", "--allow-case-collisions", "--ignore-untracked" },
         ["verify"] = new(StringComparer.Ordinal) { "--manifest", "--pub", "--sbom", "--exclude", "--json", "--follow-symlinks" },
         ["compare"] = new(StringComparer.Ordinal) { "--json" },
         ["--version"] = new(StringComparer.Ordinal),

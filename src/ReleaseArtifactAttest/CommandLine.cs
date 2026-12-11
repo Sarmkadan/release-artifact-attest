@@ -5,7 +5,7 @@ namespace ReleaseArtifactAttest;
 /// </summary>
 public sealed class ParsedArgs
 {
-    private static readonly HashSet<string> s_flags = new(StringComparer.Ordinal) { "--force", "--json", "--follow-symlinks" };
+    private static readonly HashSet<string> s_flags = new(StringComparer.Ordinal) { "--force", "--json", "--follow-symlinks", "--ignore-untracked" };
 
     private readonly Dictionary<string, List<string>> _options = new(StringComparer.Ordinal);
 
