@@ -1,5 +1,6 @@
 namespace ReleaseArtifactAttest.Tests;
 
+[Collection("ProcessEnvironment")]
 public class CliTests
 {
     private static (int Code, string Out, string Err) Run(params string[] args)
@@ -333,5 +334,72 @@ public class CliTests
 
         Assert.Equal(0, verify.Code);
         Assert.Contains("signature: Valid", verify.Out);
+    }
+
+    [Fact]
+    public void Create_GitProviderThrowsInvalidOperation_ExitsSeventyWithoutStackTrace()
+    {
+        using var dir = new TempDir();
+        var publish = dir.Sub("publish");
+        Fixtures.PopulatePublish(dir, "publish");
+        var key = Path.Combine(dir.Path, "k");
+        Run("keygen", "-o", key);
+        var o = new StringWriter();
+        var e = new StringWriter();
+        var cli = new AttestCli(o, e, new ThrowingGitProvider(), new FixedTimeProvider(DateTimeOffset.UnixEpoch), () => "10.0.100");
+
+        var code = cli.Run(["create", publish, "--key", key + ".pem", "-o", Path.Combine(dir.Path, "release.manifest.json")]);
+
+        Assert.Equal(70, code);
+        Assert.StartsWith("error: internal error: InvalidOperationException", e.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(" at ReleaseArtifactAttest", e.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Create_GitProviderThrows_AttestDebugSet_PrintsStackTrace()
+    {
+        using var dir = new TempDir();
+        var publish = dir.Sub("publish");
+        Fixtures.PopulatePublish(dir, "publish");
+        var key = Path.Combine(dir.Path, "k");
+        Run("keygen", "-o", key);
+        var o = new StringWriter();
+        var e = new StringWriter();
+        var cli = new AttestCli(o, e, new ThrowingGitProvider(), new FixedTimeProvider(DateTimeOffset.UnixEpoch), () => "10.0.100");
+        var previous = Environment.GetEnvironmentVariable("ATTEST_DEBUG");
+        try
+        {
+            Environment.SetEnvironmentVariable("ATTEST_DEBUG", "1");
+
+            var code = cli.Run(["create", publish, "--key", key + ".pem", "-o", Path.Combine(dir.Path, "release.manifest.json")]);
+
+            Assert.Equal(70, code);
+            Assert.StartsWith("error: internal error: InvalidOperationException", e.ToString(), StringComparison.Ordinal);
+            Assert.Contains(" at ReleaseArtifactAttest", e.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("ATTEST_DEBUG", previous);
+        }
+    }
+
+    [Fact]
+    public void Run_ExpectedErrors_StillExitTwo()
+    {
+        var usage = Run("compare", "only-one.json");
+        var badAlg = Run("keygen", "--alg", "rsa");
+        var missingManifest = Run("verify", "dir", "--manifest", "missing.json", "--pub", "missing.pub");
+
+        Assert.Equal(2, usage.Code);
+        Assert.Equal(2, badAlg.Code);
+        Assert.Equal(2, missingManifest.Code);
+        Assert.DoesNotContain("internal error", usage.Err, StringComparison.Ordinal);
+        Assert.DoesNotContain("internal error", badAlg.Err, StringComparison.Ordinal);
+        Assert.DoesNotContain("internal error", missingManifest.Err, StringComparison.Ordinal);
+    }
+
+    private sealed class ThrowingGitProvider : IGitProvider
+    {
+        public GitInfo Read(string workingDirectory) => throw new InvalidOperationException("simulated git failure");
     }
 }

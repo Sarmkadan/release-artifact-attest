@@ -5,13 +5,15 @@ using System.Text.Json;
 namespace ReleaseArtifactAttest;
 
 /// <summary>
-/// Implements the <c>attest</c> commands. Exit codes: 0 success, 1 verification/compare failure, 2 usage or input error.
+/// Implements the <c>attest</c> commands. Exit codes: 0 success, 1 verification/compare failure, 2 usage or input error,
+/// 70 internal error (an unexpected exception; the message is printed without a stack trace unless <c>ATTEST_DEBUG=1</c>).
 /// </summary>
 public sealed class AttestCli
 {
     public const int Ok = 0;
     public const int Failed = 1;
     public const int UsageError = 2;
+    public const int InternalError = 70;
     public const int Cancelled = 130;
 
     private readonly TextWriter _out;
@@ -40,6 +42,17 @@ public sealed class AttestCli
             return args.Length == 0 ? UsageError : Ok;
         }
 
+        int Fail(int exitCode, string message, Exception? detail = null)
+        {
+            _err.WriteLine($"error: {message}");
+            if (detail is not null)
+            {
+                _err.WriteLine(detail.ToString());
+            }
+
+            return exitCode;
+        }
+
         try
         {
             var parsed = ParsedArgs.Parse(args.Skip(1));
@@ -65,13 +78,16 @@ public sealed class AttestCli
         }
         catch (OperationCanceledException)
         {
-            _err.WriteLine("error: cancelled");
-            return Cancelled;
+            return Fail(Cancelled, "cancelled");
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or InvalidDataException or CryptographicException or UnauthorizedAccessException or JsonException)
         {
-            _err.WriteLine($"error: {ex.Message}");
-            return UsageError;
+            return Fail(UsageError, ex.Message);
+        }
+        catch (Exception ex)
+        {
+            var debug = Environment.GetEnvironmentVariable("ATTEST_DEBUG") == "1";
+            return Fail(InternalError, $"internal error: {ex.GetType().Name}: {ex.Message}", debug ? ex : null);
         }
     }
 
@@ -364,6 +380,7 @@ public sealed class AttestCli
               attest verify <deployed-dir> --manifest m.json --pub key.pub [--sbom bom.json] [--exclude name] [--follow-symlinks]
               attest compare <m1.json> <m2.json>
               attest --version
+            exit codes: 0 ok, 1 failed, 2 usage/input error, 70 internal error
             """);
     }
 }

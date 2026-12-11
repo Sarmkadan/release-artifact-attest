@@ -42,7 +42,7 @@ attest compare build-a.json build-b.json
 
 File names and manifest values are escaped before printing (control characters, line separators, bidi overrides and backslashes become `\uXXXX`-style escapes), so a crafted file name cannot forge a result line in a log.
 
-Exit codes: `0` success, `1` verification or comparison failed, `2` usage or input error.
+Exit codes: `0` success, `1` verification or comparison failed, `2` usage or input error, `70` internal error (unexpected exception; set `ATTEST_DEBUG=1` to print its stack trace).
 
 The manifest itself is excluded from scanning when it lives inside the scanned directory; use
 `--exclude <name>` for other files that legitimately differ on the host. Excluded files are ignored on both the manifest and the disk side at verify time, so an excluded file listed in the manifest is not reported as removed or modified.
