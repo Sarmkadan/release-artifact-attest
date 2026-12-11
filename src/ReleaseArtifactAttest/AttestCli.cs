@@ -68,7 +68,7 @@ public sealed class AttestCli
 
     private int Version()
     {
-        _out.WriteLine("attest 0.1.0 (manifest format " + ReleaseManifest.CurrentFormatVersion + ")");
+        _out.WriteLine("attest " + ToolInfo.Version + " (manifest format " + ReleaseManifest.CurrentFormatVersion + ")");
         return Ok;
     }
 

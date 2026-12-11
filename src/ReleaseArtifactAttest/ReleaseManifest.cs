@@ -14,7 +14,7 @@ public sealed record ReleaseManifest
     public string FormatVersion { get; init; } = CurrentFormatVersion;
 
     [JsonPropertyName("tool")]
-    public string Tool { get; init; } = "release-artifact-attest/0.1.0";
+    public string Tool { get; init; } = ToolInfo.ProducerId;
 
     [JsonPropertyName("createdAt")]
     public DateTimeOffset CreatedAt { get; init; }
