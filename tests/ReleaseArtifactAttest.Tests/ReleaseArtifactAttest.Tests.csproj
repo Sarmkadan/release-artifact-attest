@@ -21,4 +21,8 @@
     <ProjectReference Include="..\..\src\ReleaseArtifactAttest\ReleaseArtifactAttest.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="Golden\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

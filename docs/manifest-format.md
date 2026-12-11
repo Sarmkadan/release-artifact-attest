@@ -42,16 +42,16 @@ offset as `+hh:mm` or `-hh:mm`. A UTC time is written with the offset `+00:00`, 
 | `createdAt`     | string  | yes      | ISO 8601 UTC timestamp, truncated to whole seconds. |
 | `build`         | object  | yes      | Build context, see below. |
 | `sbom`          | object  | no       | CycloneDX SBOM reference, present when `--sbom` was supplied. |
-| `files`         | array   | yes      | One entry per file, sorted by `path`. |
+| `files`         | array   | yes      | One entry per file, sorted by `Path`. |
 | `signature`     | object  | yes*     | Signature over the rest of the document. |
 
 ## `files[]`
 
 | Field        | Type   | Description |
 |--------------|--------|-------------|
-| `path`       | string | Path relative to the release root, `/` separators, Unicode NFC. |
-| `sha256`     | string | Lowercase hex SHA-256 of the file content. Absent for symlinks, unless the manifest was created with follow-symlinks (see below). |
-| `size`       | number | Size in bytes. Absent for symlinks, unless the manifest was created with follow-symlinks. |
+| `Path`       | string | Path relative to the release root, `/` separators, Unicode NFC. |
+| `Sha256`     | string | Lowercase hex SHA-256 of the file content. Absent for symlinks, unless the manifest was created with follow-symlinks (see below). |
+| `Size`       | number | Size in bytes. Absent for symlinks, unless the manifest was created with follow-symlinks. |
 | `linkTarget` | string | Present only for symbolic links: the target exactly as stored in the link, `/` separators, normally relative to the link's directory. |
 
 ### Paths
@@ -80,7 +80,7 @@ replaced by a symlink, a symlink replaced by a regular file, or a retargeted sym
 
 With `--follow-symlinks` (create and verify must use the same setting):
 
-- a link to a file also carries `sha256` and `size` of the target content;
+- a link to a file also carries `Sha256` and `Size` of the target content;
 - a link to a directory is still recorded without a digest;
 - a link that is dangling, or that resolves outside the release root (including through a link in a parent
   directory), makes the command fail with an error instead of producing a manifest or a verdict.
@@ -133,11 +133,11 @@ Readers reject a manifest that is valid JSON but breaks any of these rules, with
 (`files[i]`) or the path. Nothing is verified after a rejection.
 
 - every `files[]` element is an object, not `null`;
-- `path` is present and non-empty; it contains no `\`, no NUL character, does not start with `/`, does not start with a
+- `Path` is present and non-empty; it contains no `\`, no NUL character, does not start with `/`, does not start with a
   drive prefix such as `C:`, and no `/`-separated segment is empty, `.` or `..`;
-- no two entries have the same `path` (ordinal comparison);
-- `sha256` is exactly 64 lowercase hex characters, and `size` is present and `>= 0`, for every entry that is not a
-  symbolic link. A symbolic link (`linkTarget` present) may omit both, or carry a valid `sha256` and `size` when
+- no two entries have the same `Path` (ordinal comparison);
+- `Sha256` is exactly 64 lowercase hex characters, and `Size` is present and `>= 0`, for every entry that is not a
+  symbolic link. A symbolic link (`linkTarget` present) may omit both, or carry a valid `Sha256` and `Size` when
   created with follow-symlinks;
 - when `signature` is present, `algorithm`, `keyId` and `value` are all present;
 - when `sbom` is present, `sha256` is 64 lowercase hex characters and `fileName` is non-empty.
