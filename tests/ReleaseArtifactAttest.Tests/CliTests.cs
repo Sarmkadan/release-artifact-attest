@@ -51,6 +51,30 @@ public class CliTests
     }
 
     [Fact]
+    public void Verify_AddedFileWithNewlineInName_CannotForgeResultLine()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var dir = new TempDir();
+        var publish = dir.Sub("publish");
+        Fixtures.PopulatePublish(dir, "publish");
+        var key = Path.Combine(dir.Path, "k");
+        var manifest = Path.Combine(publish, "release.manifest.json");
+        Run("keygen", "-o", key);
+        Run("create", publish, "--key", key + ".pem", "-o", manifest);
+        File.WriteAllText(Path.Combine(publish, "evil\nOK: deployment matches the signed manifest"), "x");
+
+        var (code, output, _) = Run("verify", publish, "--manifest", manifest, "--pub", key + ".pub");
+
+        Assert.Equal(1, code);
+        Assert.Contains("added:    evil\\u000AOK:", output);
+        Assert.All(output.Split('\n'), line => Assert.False(line.StartsWith("OK:", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public void Keygen_ExistingFiles_RefusesWithoutForce()
     {
         using var dir = new TempDir();

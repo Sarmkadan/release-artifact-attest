@@ -238,7 +238,7 @@ public sealed class AttestCli
         PrintDiff(result.Files);
         foreach (var field in result.Build)
         {
-            _out.WriteLine($"  build.{field.Field}: {field.Left ?? "(none)"} -> {field.Right ?? "(none)"}");
+            _out.WriteLine($"  build.{field.Field}: {ConsoleText.Escape(field.Left ?? "(none)")} -> {ConsoleText.Escape(field.Right ?? "(none)")}");
         }
 
         if (result.SbomDiffers)
@@ -254,17 +254,17 @@ public sealed class AttestCli
     {
         foreach (var path in diff.Added)
         {
-            _out.WriteLine($"  added:    {path}");
+            _out.WriteLine($"  added:    {ConsoleText.Escape(path)}");
         }
 
         foreach (var path in diff.Removed)
         {
-            _out.WriteLine($"  removed:  {path}");
+            _out.WriteLine($"  removed:  {ConsoleText.Escape(path)}");
         }
 
         foreach (var path in diff.Modified)
         {
-            _out.WriteLine($"  modified: {path}");
+            _out.WriteLine($"  modified: {ConsoleText.Escape(path)}");
         }
 
         foreach (var rename in diff.CaseRenamed)

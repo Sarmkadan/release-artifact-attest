@@ -40,6 +40,8 @@ attest verify ./deployed --manifest release.manifest.json --pub k.pub
 attest compare build-a.json build-b.json
 ```
 
+File names and manifest values are escaped before printing (control characters, line separators, bidi overrides and backslashes become `\uXXXX`-style escapes), so a crafted file name cannot forge a result line in a log.
+
 Exit codes: `0` success, `1` verification or comparison failed, `2` usage or input error.
 
 The manifest itself is excluded from scanning when it lives inside the scanned directory; use
